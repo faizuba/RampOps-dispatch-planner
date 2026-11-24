@@ -1,0 +1,148 @@
+# RampOps
+
+**Ground crew and truck dispatch planner for Chicago O'Hare (ORD).**
+Pick a day of flights and RampOps plans the ramp: how many agents each concourse needs, which fuel and
+catering truck serves which flight and in what order, and what happens to on-time pushbacks when trucks,
+crew or the weather don't cooperate.
+
+Built with Python, Streamlit, Google OR-Tools and Plotly.
+
+**Live demo:** _add your Streamlit Community Cloud link here_
+
+![Fuel & catering dispatch](docs/screenshots/dispatch.jpg)
+
+---
+
+## What it does
+
+| Page | What you see |
+|---|---|
+| **Flight board** | The day's arrivals and departures by gate and aircraft type, movements per hour, and a gate-occupancy timeline. Uses a generated ORD day or a flight file you upload. |
+| **Crew staffing** | A concourse × half-hour heatmap of ramp agents needed vs. scheduled, with short-staffed slots in red. Edit the roster in place, or let an integer program (OR-Tools CP-SAT) suggest the smallest roster that covers demand. |
+| **Fuel & catering dispatch** | OR-Tools assigns trucks to flights and sequences their routes, including trips back to the fuel farm or flight kitchen to reload. Compared against a first-come-first-served dispatcher. |
+| **Airfield map** | Gates, service roads, depots and each truck's route on a map of O'Hare. |
+| **What-if simulator** | Sliders for trucks, crew turnout and extra flights, inbound delay level, plus a lightning ramp-closure toggle. See how on-time pushbacks and delay causes change. |
+| **KPIs & export** | On-time pushback %, truck drive time and utilization, crew idle time, delay causes. Exports flat CSVs for Power BI or Excel. |
+
+| Crew staffing | What-if simulator |
+|---|---|
+| ![Crew staffing](docs/screenshots/staffing.jpg) | ![What-if](docs/screenshots/what_if.jpg) |
+
+| Flight board | Airfield map |
+|---|---|
+| ![Flight board](docs/screenshots/flight_board.jpg) | ![Map](docs/screenshots/map.jpg) |
+
+## Quick start
+
+```bash
+git clone https://github.com/<you>/rampops.git
+cd rampops
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
+streamlit run app.py
+```
+
+Open http://localhost:8501. Run the tests with `pytest`.
+
+## How it works
+
+**Turns.** A turn is one aircraft arriving (STA) and departing (STD) from the same gate. A generated day
+follows O'Hare's hub-bank pattern, mixes each concourse's real operators and fleets (United on B/C/E/F,
+American on G/H/K/L, Southwest, Delta and the international carriers at Terminal 5), and is gate-assigned
+with a best-fit rule that never double-books a gate.
+
+**Ramp crew.** Each turn needs a crew (3 to 8 agents by aircraft type) to meet the aircraft and unload bags,
+and again to load bags and push back. Demand is computed minute by minute per concourse and compared with
+the rostered shifts.
+
+**Roster suggestion.** For each concourse, a CP-SAT integer program picks how many agents start at each
+allowed shift start so that every 15-minute slot is covered at peak, minimizing total headcount.
+
+**Truck dispatch.** Every flight that needs fuel or catering becomes a job with a time window: it can start
+a few minutes after block-in and must finish a set time before departure. Fuel trucks carry 10,000 gal and
+catering trucks 18 load units, so they return to the fuel farm or flight kitchen to reload. Widebodies fuel
+from the hydrant system and don't need a truck.
+
+The optimizer is a capacitated vehicle routing problem with time windows (CVRPTW) and optional depot
+reloads, solved with OR-Tools in rolling two-hour blocks. Each block starts from the greedy dispatcher's
+plan and Guided Local Search improves it, minimizing drive time plus a penalty per minute late. On the
+default 300-turn day it serves every job on time with about 20% less driving than first come, first served.
+
+**Simulation.** The what-if simulator adds random inbound delays, then processes flights in block-in order
+through an event queue. Block-in waits for the gate, a marshalling crew and any lightning closure; trucks
+are dispatched first come, first served; pushback is the latest of STD, minimum turn time, fueling,
+catering and crew. A late pushback holds the gate for the next arrival, so delays spread through the day.
+Each late flight records the constraint that held it up.
+
+## Make it your airport
+
+Everything airport-specific lives in `config/`, so you can change the operation without touching code.
+The app reloads automatically when you save a config file.
+
+| File | What it controls |
+|---|---|
+| `config/airport.json` | Concourses (gates, widebody gates, operators and fleet mix), service-road nodes and edges, depot locations, ramp speed, traffic profile by hour |
+| `config/aircraft.csv` | Per aircraft type: seats, fuel uplift, hydrant or truck, catering load, crew size, minimum turn, service and bag-handling times |
+| `config/services.yaml` | Truck fleet sizes and capacities, reload times, service windows, on-time threshold, optimizer settings, delay levels, lightning defaults |
+| `config/crew_roster.csv` | Shifts per concourse: start, end, headcount |
+
+Gate coordinates are spread evenly along each concourse's `start`→`end` line; add a `gate_coords` map to a
+concourse to pin individual gates. ORD coordinates in this repo are approximate and for illustration.
+
+## Uploading real flights
+
+Choose **Upload CSV** in the sidebar. Required columns: `airline`, `aircraft_type`, `sta`, `std` (HH:MM,
+local). Optional: `arr_flight`, `dep_flight`, `origin`, `destination`, `gate`, `concourse`. Flights
+without a gate are assigned one on a concourse their airline uses. A departure earlier than its arrival is
+read as after midnight. See `data/sample_flights.csv`, or download the template from the sidebar.
+
+## Power BI / Excel export
+
+The KPIs page exports a zip of flat tables: `flights`, `truck_jobs`, `truck_stops`, `truck_summary`,
+`crew_summary`, `crew_timeline`, `crew_coverage`, `delay_causes`, `hourly_on_time`, `kpi_summary` and
+`scenario`. Times are minutes after midnight plus an `_hhmm` text column. In Power BI use
+**Get data → Folder** on the unzipped folder; `turn_id`, `job_id` and `truck` join the tables.
+
+## Deploy to Streamlit Community Cloud
+
+1. Push this repo to GitHub.
+2. Go to [share.streamlit.io](https://share.streamlit.io), sign in with GitHub and click **Create app**.
+3. Pick the repo and branch, set the main file to `app.py`, and click **Deploy**.
+
+You get a public link like `https://rampops.streamlit.app`. Every push to the branch redeploys the app.
+The OR-Tools search time (`optimizer.time_limit_s` in `services.yaml`) is 8 s per fleet; lower it if the
+free tier feels slow. Results are cached per schedule.
+
+## Project layout
+
+```
+rampops/
+├── app.py                  # Streamlit entry point and navigation
+├── app_pages/              # one file per page (not named pages/ so Streamlit doesn't auto-load them)
+├── ui/
+│   ├── state.py            # sidebar, cached data loading and solver calls
+│   └── style.py            # chart palette (colorblind-checked, light + dark)
+├── core/                   # plain Python, no Streamlit; fully testable
+│   ├── config.py           # loads and validates config/
+│   ├── geo.py              # gate layout, service-road graph, drive times
+│   ├── schedule.py         # flight generation, upload parsing, gate assignment
+│   ├── staffing.py         # crew demand, coverage, CP-SAT roster suggestion
+│   ├── routing.py          # truck dispatch: greedy + OR-Tools CVRPTW
+│   ├── simulation.py       # what-if simulation and delay propagation
+│   ├── kpis.py             # KPI roll-ups and CSV exports
+│   └── timeutil.py
+├── config/                 # airport.json, aircraft.csv, services.yaml, crew_roster.csv
+├── data/sample_flights.csv
+├── tests/                  # pytest suite, including a smoke test of every page
+├── requirements.txt
+└── requirements-dev.txt
+```
+
+## Limitations
+
+- Flights are synthetic unless you upload a file; the airline and fleet mix is representative, not a real
+  schedule.
+- Airfield geometry is simplified: one ramp node per concourse pair and straight apron legs to gates.
+- Trucks are interchangeable within a fleet; crews are pooled per concourse.
+- The simulator dispatches greedily (no re-optimization during the day).

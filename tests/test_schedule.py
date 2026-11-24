@@ -1,0 +1,84 @@
+import pandas as pd
+import pytest
+
+from core.schedule import TURN_COLUMNS, flight_board, generate_schedule, load_schedule_csv, template_csv
+
+
+def test_generates_requested_turns(cfg, turns):
+    assert len(turns) == 160
+    assert list(turns.columns) == TURN_COLUMNS
+    assert turns["turn_id"].is_unique
+    assert (turns["std"] > turns["sta"]).all()
+
+
+def test_is_deterministic(cfg):
+    a = generate_schedule(cfg, 80, seed=3)
+    b = generate_schedule(cfg, 80, seed=3)
+    pd.testing.assert_frame_equal(a, b)
+    c = generate_schedule(cfg, 80, seed=4)
+    assert not a.equals(c)
+
+
+def test_gates_never_double_booked(cfg, turns):
+    buf = cfg.services["turnaround"]["gate_buffer_min"]
+    for gate, grp in turns.sort_values("sta").groupby("gate"):
+        prev_std = None
+        for r in grp.itertuples():
+            if prev_std is not None:
+                assert r.sta >= prev_std + buf, gate
+            prev_std = r.std
+
+
+def test_widebodies_use_widebody_gates(cfg, turns):
+    wide_gates = set(cfg.gates.loc[cfg.gates["widebody"], "gate"])
+    wb = turns[turns["category"] == "widebody"]
+    assert len(wb) > 0
+    assert set(wb["gate"]) <= wide_gates
+
+
+def test_flights_stay_in_their_concourse(cfg, turns):
+    gate_conc = cfg.gates.set_index("gate")["concourse"]
+    assert (turns["gate"].map(gate_conc) == turns["concourse"]).all()
+
+
+def test_extra_flights_fit_around_existing(cfg, turns):
+    extra = generate_schedule(cfg, 20, seed=99, existing=turns, id_prefix="X")
+    both = pd.concat([turns, extra])
+    buf = cfg.services["turnaround"]["gate_buffer_min"]
+    for _, grp in both.sort_values("sta").groupby("gate"):
+        starts, ends = grp["sta"].to_numpy(), grp["std"].to_numpy()
+        assert (starts[1:] >= ends[:-1] + buf).all()
+
+
+def test_template_round_trips(cfg):
+    res = load_schedule_csv(template_csv(cfg, n=10), cfg)
+    assert len(res.turns) == 10
+    assert res.warnings == []
+
+
+def test_upload_assigns_missing_gates_and_flags_bad_rows(cfg):
+    csv = (
+        "airline,aircraft_type,sta,std,gate\n"
+        "UA,B738,08:00,08:50,\n"          # no gate: assign one on a UA concourse
+        "AA,A321,09:00,09:55,H3\n"        # gate given
+        "UA,ZZZZ,10:00,11:00,\n"          # unknown type
+        "AA,B738,23:30,00:20,\n"          # departs after midnight
+    )
+    res = load_schedule_csv(csv, cfg)
+    assert len(res.turns) == 3
+    assert any("ZZZZ" in w for w in res.warnings)
+    ua = res.turns[res.turns["airline"] == "UA"].iloc[0]
+    assert ua["concourse"] in {"B", "C", "E", "F"}
+    late = res.turns[res.turns["sta"] == 23 * 60 + 30].iloc[0]
+    assert late["std"] == 24 * 60 + 20
+
+
+def test_upload_requires_core_columns(cfg):
+    with pytest.raises(ValueError, match="missing required columns"):
+        load_schedule_csv("airline,sta\nUA,08:00\n", cfg)
+
+
+def test_flight_board_has_two_rows_per_turn(turns):
+    board = flight_board(turns)
+    assert len(board) == 2 * len(turns)
+    assert board["time"].is_monotonic_increasing

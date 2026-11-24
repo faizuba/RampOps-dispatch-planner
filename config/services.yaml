@@ -1,0 +1,61 @@
+# RampOps service rules for ORD.
+# Times are minutes unless noted. Clock times are "HH:MM" local; values past
+# midnight use 24:xx (e.g. "24:30" = 00:30 the next morning).
+
+day:
+  start: "04:30"            # first crew shift / truck availability
+  end: "25:00"              # last possible pushback considered
+  chart_start: "05:00"      # range shown on charts
+  chart_end: "24:30"
+
+turnaround:
+  gate_buffer_min: 10       # minimum gap between pushback and next block-in at a gate
+  on_time_threshold_min: 0  # D0: pushback at or before STD counts as on time
+  d15_threshold_min: 15     # secondary KPI (within 15 minutes)
+
+ramp_crew:
+  arrival_lead_min: 5       # crew at the gate before block-in
+  pushback_min: 5           # crew stays to push back and clear the aircraft
+  # Work durations come from aircraft.csv (bag_unload_min, bag_load_min) and
+  # crew size from aircraft.csv (ramp_crew).
+
+fueling:
+  vehicle_name: Fuel truck
+  depot: FUEL_FARM            # road node where trucks reload
+  fleet_size: 12
+  capacity: 10000             # gallons per truck load
+  capacity_unit: gal
+  reload_min: 20              # time to refill at the fuel farm
+  start_after_block_in_min: 5
+  finish_before_std_min: 10   # fueling must be complete this long before STD
+  shift: ["04:30", "24:30"]
+  # Aircraft with fuel_source = hydrant (widebodies) use the hydrant system and
+  # don't need a truck. Change aircraft.csv to route them to trucks instead.
+
+catering:
+  vehicle_name: Catering truck
+  depot: FLIGHT_KITCHEN
+  fleet_size: 12
+  capacity: 18                # catering load units (trolley sets) per truck load
+  capacity_unit: units
+  reload_min: 25              # time to load the truck at the flight kitchen
+  start_after_block_in_min: 10
+  finish_before_std_min: 10
+  shift: ["04:30", "24:30"]
+
+optimizer:
+  time_limit_s: 8             # OR-Tools search time per fleet
+  late_penalty_per_min: 50    # cost of finishing a job one minute after its due time
+  max_late_min: 180           # jobs can't be served later than this past due
+  drop_penalty: 1000000       # cost of leaving a job unserved
+  block_min: 120              # rolling-horizon block length
+
+simulation:
+  default_delay_level: typical
+  delay_levels:
+    none:    {label: "On schedule",  p_late: 0.00, mean_late_min: 0,  early_min: 0,   late_jitter_min: 0}
+    typical: {label: "Typical day",  p_late: 0.25, mean_late_min: 18, early_min: -10, late_jitter_min: 5}
+    bad:     {label: "Rough day",    p_late: 0.45, mean_late_min: 35, early_min: -5,  late_jitter_min: 10}
+  lightning:
+    default_start: "16:00"
+    default_duration_min: 45

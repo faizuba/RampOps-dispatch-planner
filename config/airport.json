@@ -1,0 +1,175 @@
+{
+  "code": "ORD",
+  "name": "Chicago O'Hare International Airport",
+  "city": "Chicago, IL",
+  "timezone": "America/Chicago",
+  "center": [41.9772, -87.9040],
+  "map_zoom": 14.2,
+  "note": "Concourse, road and depot coordinates are approximate and simplified for planning demos. They are not survey-accurate. Edit this file to change the layout.",
+
+  "ramp_speed_mph": 15,
+
+  "concourses": [
+    {
+      "id": "B", "terminal": "T1", "road_node": "RAMP_BC",
+      "start": [41.9800, -87.9045], "end": [41.9808, -87.9125],
+      "gates": ["B1","B2","B3","B4","B5","B6","B7","B8","B9","B10","B11","B12"],
+      "widebody_gates": [],
+      "operators": [
+        {"airline": "UA", "weight": 1.0,
+         "fleet": {"B738": 0.30, "B739": 0.25, "A320": 0.20, "B38M": 0.15, "A319": 0.10}}
+      ]
+    },
+    {
+      "id": "C", "terminal": "T1", "road_node": "RAMP_BC",
+      "start": [41.9824, -87.9040], "end": [41.9832, -87.9120],
+      "gates": ["C1","C2","C3","C4","C5","C6","C7","C8","C9","C10","C16","C17","C18"],
+      "widebody_gates": ["C16","C17","C18"],
+      "operators": [
+        {"airline": "UA", "weight": 1.0,
+         "fleet": {"B739": 0.28, "B38M": 0.20, "A320": 0.18, "B752": 0.10, "B789": 0.14, "B772": 0.10}}
+      ]
+    },
+    {
+      "id": "E", "terminal": "T2", "road_node": "RAMP_EF",
+      "start": [41.9780, -87.9090], "end": [41.9795, -87.9150],
+      "gates": ["E1","E2","E3","E4","E5","E6","E7","E8"],
+      "widebody_gates": [],
+      "operators": [
+        {"airline": "UA", "weight": 0.8, "fleet": {"E175": 0.70, "CRJ7": 0.30}},
+        {"airline": "AC", "weight": 0.2, "fleet": {"E175": 0.60, "A220": 0.40}}
+      ]
+    },
+    {
+      "id": "F", "terminal": "T2", "road_node": "RAMP_EF",
+      "start": [41.9765, -87.9090], "end": [41.9745, -87.9150],
+      "gates": ["F1","F2","F3","F4","F5","F6","F7","F8"],
+      "widebody_gates": [],
+      "operators": [
+        {"airline": "UA", "weight": 1.0, "fleet": {"E175": 0.65, "CRJ7": 0.35}}
+      ]
+    },
+    {
+      "id": "G", "terminal": "T3", "road_node": "RAMP_GH",
+      "start": [41.9752, -87.9078], "end": [41.9727, -87.9118],
+      "gates": ["G1","G2","G3","G4","G5","G6"],
+      "widebody_gates": [],
+      "operators": [
+        {"airline": "AA", "weight": 1.0, "fleet": {"E175": 0.60, "CRJ9": 0.40}}
+      ]
+    },
+    {
+      "id": "H", "terminal": "T3", "road_node": "RAMP_GH",
+      "start": [41.9746, -87.9052], "end": [41.9708, -87.9098],
+      "gates": ["H1","H2","H3","H4","H5","H6","H7","H8","H9","H10"],
+      "widebody_gates": [],
+      "operators": [
+        {"airline": "AA", "weight": 1.0,
+         "fleet": {"A321": 0.35, "B738": 0.35, "A319": 0.15, "B38M": 0.15}}
+      ]
+    },
+    {
+      "id": "K", "terminal": "T3", "road_node": "RAMP_KL",
+      "start": [41.9739, -87.9040], "end": [41.9701, -87.9086],
+      "gates": ["K1","K2","K3","K4","K5","K6","K7","K8","K9","K10"],
+      "widebody_gates": ["K2","K4","K6"],
+      "operators": [
+        {"airline": "AA", "weight": 1.0,
+         "fleet": {"A321": 0.30, "B738": 0.30, "A319": 0.12, "B38M": 0.10, "B789": 0.10, "B772": 0.08}}
+      ]
+    },
+    {
+      "id": "L", "terminal": "T3", "road_node": "RAMP_KL",
+      "start": [41.9745, -87.9015], "end": [41.9708, -87.8985],
+      "gates": ["L1","L2","L3","L4","L5","L6","L7","L8"],
+      "widebody_gates": [],
+      "operators": [
+        {"airline": "AA", "weight": 0.60, "fleet": {"A321": 0.50, "B738": 0.50}},
+        {"airline": "NK", "weight": 0.25, "fleet": {"A320": 0.60, "A321": 0.40}},
+        {"airline": "F9", "weight": 0.15, "fleet": {"A320": 0.50, "A321": 0.50}}
+      ]
+    },
+    {
+      "id": "M", "terminal": "T5", "road_node": "RAMP_M",
+      "start": [41.9736, -87.8952], "end": [41.9706, -87.8905],
+      "gates": ["M1","M2","M3","M4","M5","M6","M7","M8","M9","M10","M11","M12"],
+      "widebody_gates": ["M5","M6","M7","M8","M9","M11"],
+      "operators": [
+        {"airline": "WN", "weight": 0.20, "fleet": {"B38M": 0.60, "B737": 0.40}},
+        {"airline": "DL", "weight": 0.20, "fleet": {"A321": 0.40, "B739": 0.40, "A220": 0.20}},
+        {"airline": "B6", "weight": 0.08, "fleet": {"A320": 0.50, "A321": 0.50}},
+        {"airline": "LH", "weight": 0.10, "fleet": {"A359": 0.70, "A333": 0.30}},
+        {"airline": "BA", "weight": 0.10, "fleet": {"B77W": 0.50, "B789": 0.50}},
+        {"airline": "AF", "weight": 0.06, "fleet": {"A359": 0.60, "B77W": 0.40}},
+        {"airline": "JL", "weight": 0.06, "fleet": {"B77W": 0.50, "B789": 0.50}},
+        {"airline": "TK", "weight": 0.06, "fleet": {"A333": 0.50, "B77W": 0.50}},
+        {"airline": "EI", "weight": 0.04, "fleet": {"A333": 1.00}}
+      ]
+    }
+  ],
+
+  "airlines": {
+    "UA": {"name": "United Airlines",
+           "domestic": ["SFO","LAX","DEN","EWR","IAH","IAD","BOS","SEA","LGA","MCO","PHX","LAS","ATL","MSP","DCA","SAN","AUS","DTW","CLE","MSY"],
+           "long_haul": ["LHR","FRA","NRT","HND","MUC","ZRH","CDG","TLV","ICN","DEL"]},
+    "AA": {"name": "American Airlines",
+           "domestic": ["DFW","CLT","PHL","MIA","PHX","LGA","DCA","BOS","LAX","SFO","AUS","MCO","TPA","RDU","BNA","STL","CMH","IND","PIT","OMA"],
+           "long_haul": ["LHR","MAD","DUB","NRT","BCN","ATH","FCO"]},
+    "AC": {"name": "Air Canada", "domestic": ["YYZ","YUL","YVR","YOW","YYC"], "long_haul": []},
+    "NK": {"name": "Spirit Airlines", "domestic": ["FLL","LAS","MCO","LAX","DFW","ATL","MSY","TPA"], "long_haul": []},
+    "F9": {"name": "Frontier Airlines", "domestic": ["DEN","LAS","MCO","PHX","ATL","SAN"], "long_haul": []},
+    "WN": {"name": "Southwest Airlines", "domestic": ["BWI","DAL","HOU","LAS","MDW","PHX","DEN","BNA","STL","OAK"], "long_haul": []},
+    "DL": {"name": "Delta Air Lines", "domestic": ["ATL","DTW","MSP","JFK","LGA","SLC","BOS","SEA","LAX"], "long_haul": []},
+    "B6": {"name": "JetBlue", "domestic": ["JFK","BOS","FLL","SJU"], "long_haul": []},
+    "LH": {"name": "Lufthansa", "domestic": [], "long_haul": ["FRA","MUC"]},
+    "BA": {"name": "British Airways", "domestic": [], "long_haul": ["LHR"]},
+    "AF": {"name": "Air France", "domestic": [], "long_haul": ["CDG"]},
+    "JL": {"name": "Japan Airlines", "domestic": [], "long_haul": ["HND"]},
+    "TK": {"name": "Turkish Airlines", "domestic": [], "long_haul": ["IST"]},
+    "EI": {"name": "Aer Lingus", "domestic": [], "long_haul": ["DUB","SNN"]}
+  },
+
+  "road_nodes": {
+    "FUEL_FARM":      {"name": "Fuel Farm",          "lat": 41.9665, "lon": -87.9175},
+    "FLIGHT_KITCHEN": {"name": "Flight Kitchen",     "lat": 41.9660, "lon": -87.8915},
+    "SR_NW":          {"name": "North service road", "lat": 41.9822, "lon": -87.9165},
+    "SR_W":           {"name": "West service road",  "lat": 41.9768, "lon": -87.9180},
+    "SR_SW":          {"name": "SW service road",    "lat": 41.9700, "lon": -87.9150},
+    "SR_S":           {"name": "South service road", "lat": 41.9685, "lon": -87.9045},
+    "SR_SE":          {"name": "SE service road",    "lat": 41.9682, "lon": -87.8955},
+    "SR_NE":          {"name": "NE service road",    "lat": 41.9850, "lon": -87.9010},
+    "SR_E":           {"name": "East service road",  "lat": 41.9760, "lon": -87.8960},
+    "RAMP_BC":        {"name": "B/C ramp",           "lat": 41.9816, "lon": -87.9085},
+    "RAMP_EF":        {"name": "E/F ramp",           "lat": 41.9771, "lon": -87.9125},
+    "RAMP_GH":        {"name": "G/H ramp",           "lat": 41.9733, "lon": -87.9092},
+    "RAMP_KL":        {"name": "K/L ramp",           "lat": 41.9718, "lon": -87.9030},
+    "RAMP_M":         {"name": "T5 ramp",            "lat": 41.9714, "lon": -87.8940}
+  },
+
+  "road_edges": [
+    ["FUEL_FARM", "SR_SW"],
+    ["SR_SW", "SR_W"],
+    ["SR_W", "SR_NW"],
+    ["SR_NW", "RAMP_BC"],
+    ["SR_NW", "SR_NE"],
+    ["SR_NE", "RAMP_BC"],
+    ["SR_NE", "SR_E"],
+    ["SR_E", "RAMP_M"],
+    ["SR_W", "RAMP_EF"],
+    ["RAMP_EF", "RAMP_GH"],
+    ["SR_SW", "RAMP_GH"],
+    ["SR_SW", "SR_S"],
+    ["SR_S", "RAMP_KL"],
+    ["SR_S", "SR_SE"],
+    ["SR_SE", "RAMP_M"],
+    ["SR_SE", "FLIGHT_KITCHEN"],
+    ["SR_E", "SR_SE"]
+  ],
+
+  "traffic_profile": {
+    "comment": "Relative arrival weight by local hour. Mimics O'Hare hub banks.",
+    "short_haul": {"5": 1, "6": 5, "7": 9, "8": 8, "9": 6, "10": 7, "11": 8, "12": 7, "13": 6,
+                   "14": 7, "15": 8, "16": 9, "17": 9, "18": 8, "19": 7, "20": 6, "21": 4, "22": 2},
+    "long_haul":  {"8": 2, "9": 4, "10": 6, "11": 7, "12": 7, "13": 6, "14": 5, "15": 4, "16": 3}
+  }
+}

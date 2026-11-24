@@ -1,0 +1,18 @@
+type,name,category,seats,fuel_uplift_gal,fuel_source,catering_units,ramp_crew,min_turn_min,fuel_min,catering_min,bag_unload_min,bag_load_min
+CRJ7,Bombardier CRJ700,regional,70,1200,truck,1,3,30,12,8,10,15
+CRJ9,Bombardier CRJ900,regional,76,1300,truck,1,3,30,12,8,10,15
+E175,Embraer E175,regional,76,1400,truck,2,3,35,12,10,10,15
+A220,Airbus A220-300,narrowbody,130,2400,truck,3,4,40,15,12,12,20
+A319,Airbus A319,narrowbody,128,2800,truck,4,4,45,18,15,15,22
+A320,Airbus A320,narrowbody,150,3200,truck,4,4,45,18,15,15,22
+A321,Airbus A321,narrowbody,190,3800,truck,5,5,50,20,18,15,25
+B737,Boeing 737-700,narrowbody,143,2900,truck,3,4,40,16,12,12,20
+B738,Boeing 737-800,narrowbody,166,3400,truck,4,4,45,18,15,15,22
+B739,Boeing 737-900ER,narrowbody,179,3600,truck,5,5,50,20,15,15,25
+B38M,Boeing 737 MAX 8,narrowbody,172,3300,truck,4,4,45,18,15,15,22
+B752,Boeing 757-200,narrowbody,176,4500,truck,5,5,55,22,18,18,28
+A333,Airbus A330-300,widebody,290,14000,hydrant,12,7,90,35,35,30,45
+B789,Boeing 787-9,widebody,257,15000,hydrant,14,7,90,35,35,30,45
+B772,Boeing 777-200ER,widebody,276,18000,hydrant,16,8,100,40,40,35,50
+B77W,Boeing 777-300ER,widebody,350,22000,hydrant,18,8,110,45,45,35,50
+A359,Airbus A350-900,widebody,300,18000,hydrant,16,8,100,40,40,35,50

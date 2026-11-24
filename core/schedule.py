@@ -1,0 +1,287 @@
+"""Flight schedules: generate a synthetic ORD day or load a real one from CSV.
+
+A row is one *turn*: an aircraft that arrives at a gate (STA) and leaves from the
+same gate (STD). Times are minutes after local midnight.
+"""
+
+from __future__ import annotations
+
+import io
+from dataclasses import dataclass, field
+
+import numpy as np
+import pandas as pd
+
+from .config import Config
+from .timeutil import parse_hhmm
+
+TURN_COLUMNS = [
+    "turn_id", "airline", "arr_flight", "dep_flight", "origin", "destination",
+    "aircraft_type", "category", "concourse", "gate", "sta", "std",
+]
+UPLOAD_REQUIRED = ["airline", "aircraft_type", "sta", "std"]
+UPLOAD_OPTIONAL = ["arr_flight", "dep_flight", "origin", "destination", "gate", "concourse"]
+
+
+@dataclass
+class LoadResult:
+    turns: pd.DataFrame
+    warnings: list[str] = field(default_factory=list)
+
+
+# --------------------------------------------------------------------------
+# Gate assignment
+# --------------------------------------------------------------------------
+class GateBook:
+    """Tracks gate occupancy so new flights only go where the gate is free."""
+
+    def __init__(self, cfg: Config, buffer_min: int):
+        self.cfg = cfg
+        self.buffer = buffer_min
+        self.busy: dict[str, list[tuple[int, int]]] = {g: [] for g in cfg.gates["gate"]}
+        self.gates_by_concourse = {
+            c: cfg.gates[cfg.gates["concourse"] == c] for c in cfg.concourse_ids
+        }
+
+    def is_free(self, gate: str, sta: int, std: int) -> bool:
+        for a, b in self.busy[gate]:
+            if sta < b + self.buffer and a < std + self.buffer:
+                return False
+        return True
+
+    def book(self, gate: str, sta: int, std: int) -> None:
+        self.busy[gate].append((sta, std))
+
+    def find(self, concourse: str, widebody: bool, sta: int, std: int) -> str | None:
+        """Best-fit gate: free, size-compatible, and with the smallest idle gap
+        before this flight (keeps gates packed). Narrowbodies avoid widebody
+        gates unless nothing else is free."""
+        cands = self.gates_by_concourse[concourse]
+        tiers = [cands[cands["widebody"]]] if widebody else [
+            cands[~cands["widebody"]], cands[cands["widebody"]]]
+        for tier in tiers:
+            best, best_gap = None, None
+            for gate in tier["gate"]:
+                if not self.is_free(gate, sta, std):
+                    continue
+                prev_end = max((b for a, b in self.busy[gate] if b <= sta), default=-10_000)
+                gap = sta - prev_end
+                if best is None or gap < best_gap:
+                    best, best_gap = gate, gap
+            if best is not None:
+                return best
+        return None
+
+
+def concourses_for_airline(cfg: Config, airline: str) -> list[str]:
+    out = [c["id"] for c in cfg.concourses
+           if any(op["airline"] == airline for op in c["operators"])]
+    return out or cfg.concourse_ids
+
+
+# --------------------------------------------------------------------------
+# Synthetic schedule
+# --------------------------------------------------------------------------
+def _profile(cfg: Config, kind: str) -> tuple[np.ndarray, np.ndarray]:
+    prof = cfg.airport["traffic_profile"][kind]
+    hours = np.array([int(h) for h in prof])
+    w = np.array([float(v) for v in prof.values()])
+    return hours, w / w.sum()
+
+
+def _concourse_quota(cfg: Config, n_turns: int) -> dict[str, int]:
+    sizes = np.array([len(c["gates"]) * c.get("weight", 1.0) for c in cfg.concourses], dtype=float)
+    raw = sizes / sizes.sum() * n_turns
+    quota = np.floor(raw).astype(int)
+    for i in np.argsort(-(raw - quota))[: n_turns - quota.sum()]:
+        quota[i] += 1
+    return dict(zip(cfg.concourse_ids, quota.tolist()))
+
+
+def _flight_numbers(rng: np.random.Generator, airline: str, used: set[str]) -> tuple[str, str]:
+    while True:
+        base = int(rng.integers(100, 2900))
+        arr, dep = f"{airline}{base}", f"{airline}{base + 1}"
+        if arr not in used and dep not in used:
+            used.update((arr, dep))
+            return arr, dep
+
+
+def _candidate(cfg: Config, rng: np.random.Generator, cdef: dict, used: set[str]) -> dict:
+    ops = cdef["operators"]
+    w = np.array([op["weight"] for op in ops], dtype=float)
+    op = ops[rng.choice(len(ops), p=w / w.sum())]
+    types = list(op["fleet"])
+    tw = np.array(list(op["fleet"].values()), dtype=float)
+    ac_type = types[rng.choice(len(types), p=tw / tw.sum())]
+    ac = cfg.aircraft.loc[ac_type]
+    wide = ac["category"] == "widebody"
+
+    hours, probs = _profile(cfg, "long_haul" if wide else "short_haul")
+    sta = int(rng.choice(hours, p=probs)) * 60 + int(rng.integers(0, 60))
+    if wide:
+        ground = int(ac["min_turn_min"] + rng.integers(60, 180))
+    else:
+        # Most turns are close to minimum; a tail sit longer between banks.
+        ground = int(ac["min_turn_min"] + min(rng.gamma(1.6, 14), 150))
+    ground = int(round(ground / 5) * 5)
+    std = sta + ground
+
+    info = cfg.airport.get("airlines", {}).get(op["airline"], {})
+    pool = info.get("long_haul") if wide else info.get("domestic")
+    pool = pool or info.get("domestic") or info.get("long_haul") or ["XXX"]
+    arr_no, dep_no = _flight_numbers(rng, op["airline"], used)
+    return {
+        "airline": op["airline"], "arr_flight": arr_no, "dep_flight": dep_no,
+        "origin": str(rng.choice(pool)), "destination": str(rng.choice(pool)),
+        "aircraft_type": ac_type, "category": ac["category"], "concourse": cdef["id"],
+        "sta": sta, "std": std,
+    }
+
+
+def generate_schedule(cfg: Config, n_turns: int = 300, seed: int = 7,
+                      existing: pd.DataFrame | None = None, id_prefix: str = "T") -> pd.DataFrame:
+    """Build a synthetic day of `n_turns` turns spread over concourses by gate
+    count, timed by the hub-bank traffic profile, and gate-assigned.
+
+    If `existing` turns are given, new flights only use gate time they leave free
+    (used by the what-if simulator to add extra flights)."""
+    rng = np.random.default_rng(seed)
+    buffer = int(cfg.services["turnaround"]["gate_buffer_min"])
+    last_std = cfg.day_end() - 30
+    book = GateBook(cfg, buffer)
+    used: set[str] = set()
+    if existing is not None and len(existing):
+        for r in existing.itertuples():
+            book.book(r.gate, int(r.sta), int(r.std))
+            used.update((r.arr_flight, r.dep_flight))
+
+    rows = []
+    for cdef in cfg.concourses:
+        need = _concourse_quota(cfg, n_turns)[cdef["id"]]
+        placed, attempts = 0, 0
+        while placed < need and attempts < need * 25:
+            attempts += 1
+            cand = _candidate(cfg, rng, cdef, used)
+            if cand["std"] > last_std:
+                continue
+            gate = book.find(cdef["id"], cand["category"] == "widebody", cand["sta"], cand["std"])
+            if gate is None:
+                continue
+            book.book(gate, cand["sta"], cand["std"])
+            cand["gate"] = gate
+            rows.append(cand)
+            placed += 1
+
+    df = pd.DataFrame(rows)
+    if df.empty:
+        return pd.DataFrame(columns=TURN_COLUMNS)
+    df = df.sort_values(["sta", "gate"]).reset_index(drop=True)
+    df["turn_id"] = [f"{id_prefix}{i + 1:03d}" for i in range(len(df))]
+    return df[TURN_COLUMNS]
+
+
+# --------------------------------------------------------------------------
+# Upload
+# --------------------------------------------------------------------------
+def template_csv(cfg: Config, n: int = 12, seed: int = 3) -> str:
+    """A small example file in the upload format."""
+    df = generate_schedule(cfg, n_turns=n, seed=seed)
+    out = df[["airline", "arr_flight", "dep_flight", "origin", "destination",
+              "aircraft_type", "gate", "sta", "std"]].copy()
+    clock = lambda m: f"{int(m) // 60 % 24:02d}:{int(m) % 60:02d}"  # noqa: E731
+    out["sta"] = df["sta"].map(clock)
+    out["std"] = df["std"].map(clock)
+    return out.to_csv(index=False)
+
+
+def load_schedule_csv(data: bytes | str, cfg: Config) -> LoadResult:
+    """Read an uploaded flight file. Required columns: airline, aircraft_type,
+    sta, std (HH:MM). Optional: arr_flight, dep_flight, origin, destination,
+    gate, concourse. Flights without a gate get one assigned."""
+    text = data.decode("utf-8-sig") if isinstance(data, bytes) else data
+    raw = pd.read_csv(io.StringIO(text), dtype=str)
+    raw.columns = [c.strip().lower() for c in raw.columns]
+    missing = [c for c in UPLOAD_REQUIRED if c not in raw.columns]
+    if missing:
+        raise ValueError(f"missing required columns: {', '.join(missing)}")
+    for c in UPLOAD_OPTIONAL:
+        if c not in raw.columns:
+            raw[c] = None
+
+    warnings: list[str] = []
+    buffer = int(cfg.services["turnaround"]["gate_buffer_min"])
+    book = GateBook(cfg, buffer)
+    gate_lookup = cfg.gates.set_index("gate")
+    rows, pending = [], []
+    for i, r in raw.iterrows():
+        line = i + 2  # header is line 1
+        ac_type = str(r["aircraft_type"]).strip().upper()
+        if ac_type not in cfg.aircraft.index:
+            warnings.append(f"line {line}: unknown aircraft type {ac_type!r}, skipped "
+                            f"(add it to config/aircraft.csv)")
+            continue
+        try:
+            sta, std = parse_hhmm(r["sta"]), parse_hhmm(r["std"])
+        except ValueError as exc:
+            warnings.append(f"line {line}: {exc}, skipped")
+            continue
+        if std <= sta:
+            std += 1440  # departs after midnight
+        if std - sta > 20 * 60:
+            warnings.append(f"line {line}: ground time over 20 h, skipped")
+            continue
+        airline = str(r["airline"]).strip().upper()
+        row = {
+            "airline": airline,
+            "arr_flight": r["arr_flight"] if pd.notna(r["arr_flight"]) else f"{airline}A{i + 1}",
+            "dep_flight": r["dep_flight"] if pd.notna(r["dep_flight"]) else f"{airline}D{i + 1}",
+            "origin": r["origin"] if pd.notna(r["origin"]) else "",
+            "destination": r["destination"] if pd.notna(r["destination"]) else "",
+            "aircraft_type": ac_type,
+            "category": cfg.aircraft.loc[ac_type, "category"],
+            "sta": sta, "std": std,
+        }
+        gate = str(r["gate"]).strip().upper() if pd.notna(r["gate"]) and str(r["gate"]).strip() else None
+        if gate and gate in gate_lookup.index:
+            row["gate"] = gate
+            row["concourse"] = gate_lookup.loc[gate, "concourse"]
+            if not book.is_free(gate, sta, std):
+                warnings.append(f"line {line}: gate {gate} overlaps another flight; kept as given")
+            book.book(gate, sta, std)
+            rows.append(row)
+        else:
+            if gate:
+                warnings.append(f"line {line}: gate {gate} not in airport.json, assigning one")
+            conc = str(r["concourse"]).strip().upper() if pd.notna(r["concourse"]) else None
+            row["_concourses"] = [conc] if conc in cfg.concourse_ids else concourses_for_airline(cfg, airline)
+            pending.append(row)
+
+    for row in sorted(pending, key=lambda x: x["sta"]):
+        wide = row["category"] == "widebody"
+        for conc in row.pop("_concourses"):
+            gate = book.find(conc, wide, row["sta"], row["std"])
+            if gate:
+                book.book(gate, row["sta"], row["std"])
+                row["gate"], row["concourse"] = gate, conc
+                rows.append(row)
+                break
+        else:
+            warnings.append(f"{row['arr_flight']}: no free gate, skipped")
+
+    if not rows:
+        raise ValueError("no usable flights in the file")
+    df = pd.DataFrame(rows).sort_values(["sta", "gate"]).reset_index(drop=True)
+    df["turn_id"] = [f"U{i + 1:03d}" for i in range(len(df))]
+    df["sta"] = df["sta"].astype(int)
+    df["std"] = df["std"].astype(int)
+    return LoadResult(df[TURN_COLUMNS], warnings)
+
+
+def flight_board(turns: pd.DataFrame) -> pd.DataFrame:
+    """One row per movement (arrival or departure) for display."""
+    arr = turns.assign(kind="Arrival", flight=turns["arr_flight"], station=turns["origin"], time=turns["sta"])
+    dep = turns.assign(kind="Departure", flight=turns["dep_flight"], station=turns["destination"], time=turns["std"])
+    board = pd.concat([arr, dep], ignore_index=True).sort_values(["time", "gate"])
+    return board[["time", "kind", "flight", "airline", "station", "aircraft_type",
+                  "category", "concourse", "gate", "turn_id"]].reset_index(drop=True)

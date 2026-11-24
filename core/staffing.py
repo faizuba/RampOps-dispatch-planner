@@ -1,0 +1,162 @@
+"""Ramp crew demand, roster coverage and an optimal-roster suggestion.
+
+Each turn creates two crew tasks:
+  * arrival   - meet the aircraft and unload bags  [STA - lead, STA + bag_unload]
+  * departure - load bags and push back            [STD - bag_load, STD + pushback]
+Each task needs `ramp_crew` agents (from aircraft.csv).
+"""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pandas as pd
+
+from .config import Config
+from .timeutil import fmt_hhmm, parse_hhmm
+
+HORIZON_MIN = 30 * 60  # arrays cover 00:00 to 06:00 the next day
+
+
+def crew_tasks(turns: pd.DataFrame, cfg: Config) -> pd.DataFrame:
+    rc = cfg.services["ramp_crew"]
+    lead, push = int(rc["arrival_lead_min"]), int(rc["pushback_min"])
+    ac = cfg.aircraft
+    rows = []
+    for t in turns.itertuples():
+        a = ac.loc[t.aircraft_type]
+        crew = int(a["ramp_crew"])
+        rows.append((t.turn_id, t.concourse, t.gate, "arrival",
+                     int(t.sta) - lead, int(t.sta) + int(a["bag_unload_min"]), crew))
+        rows.append((t.turn_id, t.concourse, t.gate, "departure",
+                     int(t.std) - int(a["bag_load_min"]), int(t.std) + push, crew))
+    return pd.DataFrame(rows, columns=["turn_id", "concourse", "gate", "kind", "start", "end", "crew"])
+
+
+def minute_demand(tasks: pd.DataFrame, by: str = "concourse") -> dict[str, np.ndarray]:
+    """Crew needed at each minute of the day, per concourse (or gate)."""
+    out: dict[str, np.ndarray] = {}
+    for key, grp in tasks.groupby(by):
+        arr = np.zeros(HORIZON_MIN + 1, dtype=int)
+        np.add.at(arr, grp["start"].clip(0, HORIZON_MIN).to_numpy(), grp["crew"].to_numpy())
+        np.add.at(arr, grp["end"].clip(0, HORIZON_MIN).to_numpy(), -grp["crew"].to_numpy())
+        out[str(key)] = np.cumsum(arr)[:HORIZON_MIN]
+    return out
+
+
+def minute_supply(roster: pd.DataFrame, groups: list[str], pct: float = 100.0) -> dict[str, np.ndarray]:
+    """Scheduled crew on duty at each minute, per concourse."""
+    out = {g: np.zeros(HORIZON_MIN, dtype=int) for g in groups}
+    for r in roster.itertuples():
+        g = str(r.concourse)
+        if g not in out:
+            continue
+        s, e = parse_hhmm(r.start), parse_hhmm(r.end)
+        if e <= s:
+            e += 1440
+        head = int(math.floor(int(r.headcount) * pct / 100.0 + 1e-9))
+        out[g][max(0, s):min(HORIZON_MIN, e)] += head
+    return out
+
+
+def coverage(turns: pd.DataFrame, roster: pd.DataFrame, cfg: Config,
+             bin_min: int = 30, by: str = "concourse") -> pd.DataFrame:
+    """Long table: group, bin_start, demand (peak crew needed in the bin),
+    scheduled (fewest crew on duty in the bin), gap = scheduled - demand.
+
+    by='gate' shows per-gate demand; scheduled crew is then the concourse
+    pool, so the gap column is only filled for by='concourse'."""
+    tasks = crew_tasks(turns, cfg)
+    t0, t1 = cfg.chart_range()
+    bins = list(range(t0 - t0 % bin_min, t1, bin_min))
+    demand = minute_demand(tasks, by=by)
+    rows = []
+    if by == "concourse":
+        groups = [c for c in cfg.concourse_ids if c in demand or c in set(roster["concourse"])]
+        supply = minute_supply(roster, groups)
+        for g in groups:
+            d = demand.get(g, np.zeros(HORIZON_MIN, dtype=int))
+            s = supply[g]
+            for b in bins:
+                dm, sc = int(d[b:b + bin_min].max()), int(s[b:b + bin_min].min())
+                rows.append((g, b, dm, sc, sc - dm))
+        return pd.DataFrame(rows, columns=["group", "bin_start", "demand", "scheduled", "gap"])
+    for g, d in demand.items():
+        for b in bins:
+            rows.append((g, b, int(d[b:b + bin_min].max()), np.nan, np.nan))
+    return pd.DataFrame(rows, columns=["group", "bin_start", "demand", "scheduled", "gap"])
+
+
+def short_staffed(cov: pd.DataFrame) -> pd.DataFrame:
+    """Bins where scheduled crew is below demand."""
+    out = cov[cov["gap"] < 0].copy()
+    out["short_by"] = -out["gap"]
+    out["time"] = out["bin_start"].map(fmt_hhmm)
+    return out.sort_values(["short_by", "bin_start"], ascending=[False, True])
+
+
+def suggest_roster(turns: pd.DataFrame, cfg: Config, shift_len_min: int = 510,
+                   step_min: int = 30, earliest: str = "04:00", latest: str = "16:30",
+                   time_limit_s: float = 10.0) -> pd.DataFrame:
+    """Fewest crew per concourse whose shifts cover peak demand in every
+    15-minute bin. Integer program solved with OR-Tools CP-SAT.
+
+    Shifts are `shift_len_min` long and may start every `step_min` minutes
+    between `earliest` and `latest`."""
+    from ortools.sat.python import cp_model
+
+    tasks = crew_tasks(turns, cfg)
+    demand = minute_demand(tasks)
+    starts = list(range(parse_hhmm(earliest), parse_hhmm(latest) + 1, step_min))
+    bin_len = 15
+    rows = []
+    for conc in cfg.concourse_ids:
+        d = demand.get(conc)
+        if d is None or d.max() == 0:
+            continue
+        need = {b: int(d[b:b + bin_len].max()) for b in range(0, HORIZON_MIN, bin_len) if d[b:b + bin_len].max() > 0}
+        model = cp_model.CpModel()
+        ub = int(d.max())
+        x = {s: model.NewIntVar(0, ub, f"x{s}") for s in starts}
+        uncoverable = []
+        for b, n in need.items():
+            covering = [x[s] for s in starts if s <= b and b + bin_len <= s + shift_len_min]
+            if covering:
+                model.Add(sum(covering) >= n)
+            else:
+                uncoverable.append(b)
+        # Fewest people; tie-break toward fewer distinct shift starts.
+        used = {s: model.NewBoolVar(f"u{s}") for s in starts}
+        for s in starts:
+            model.Add(x[s] <= ub * used[s])
+        model.Minimize(100 * sum(x.values()) + sum(used.values()))
+        solver = cp_model.CpSolver()
+        solver.parameters.max_time_in_seconds = time_limit_s
+        solver.parameters.num_workers = 4
+        status = solver.Solve(model)
+        if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            continue
+        k = 1
+        for s in starts:
+            n = solver.Value(x[s])
+            if n:
+                rows.append({"concourse": conc, "shift": f"{conc}-{k}",
+                             "start": fmt_hhmm(s), "end": _clock(s + shift_len_min), "headcount": n})
+                k += 1
+    return pd.DataFrame(rows, columns=["concourse", "shift", "start", "end", "headcount"])
+
+
+def _clock(m: int) -> str:
+    """Roster-style clock: past midnight shown as 24:xx so files stay sortable."""
+    return f"{m // 60:02d}:{m % 60:02d}"
+
+
+def roster_hours(roster: pd.DataFrame) -> float:
+    total = 0.0
+    for r in roster.itertuples():
+        s, e = parse_hhmm(r.start), parse_hhmm(r.end)
+        if e <= s:
+            e += 1440
+        total += (e - s) * int(r.headcount) / 60
+    return total
