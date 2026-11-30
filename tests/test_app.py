@@ -107,3 +107,10 @@ def test_roster_edits_survive_leaving_the_page(fresh_app):
     assert set(at.session_state["roster"]["headcount"]) == {3}
     at.run()
     assert set(at.session_state["roster"]["headcount"]) == {3}
+
+
+def test_staffing_page_has_no_stray_output(fresh_app):
+    # Streamlit prints any bare expression in a page script, such as `270` `780`.
+    at = fresh_app
+    open_page(at, STAFFING)
+    assert [m.value for m in at.markdown if m.value.startswith("`")] == []
