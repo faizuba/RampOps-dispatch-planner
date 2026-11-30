@@ -192,3 +192,20 @@ def test_unusual_but_valid_settings_still_open(live_config, fresh_app):
     open_page(at, WHAT_IF)
     assert at.session_state["wi_lstart"] == 16 * 60 + 15
     assert at.session_state["wi_ldur"] == 180
+
+
+def test_suggested_roster_reports_its_gaps():
+    at = AppTest.from_file(APP, default_timeout=180).run()  # the default 300-turn day
+    open_page(at, STAFFING)
+
+    def suggest(hours):
+        next(n for n in at.number_input if n.label == "Shift length (h)").set_value(hours)
+        next(b for b in at.button if b.label == "Suggest roster").click().run()
+        assert not at.exception
+
+    suggest(6.0)
+    assert "doesn't cover all scheduled demand" in at.warning[0].value
+    assert not at.success
+    suggest(8.5)
+    assert not at.warning
+    assert "covers all scheduled demand" in at.success[0].value

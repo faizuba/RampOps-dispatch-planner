@@ -96,14 +96,35 @@ def short_staffed(cov: pd.DataFrame) -> pd.DataFrame:
     return out.sort_values(["short_by", "bin_start"], ascending=[False, True])
 
 
+def coverage_gaps(turns: pd.DataFrame, roster: pd.DataFrame, cfg: Config) -> pd.DataFrame:
+    """Every stretch of the day when a concourse has fewer agents on shift than
+    it needs, to the minute: concourse, start, end and the worst shortfall.
+
+    Unlike `coverage`, this covers the whole day rather than the chart range."""
+    demand = minute_demand(crew_tasks(turns, cfg))
+    supply = minute_supply(roster, cfg.concourse_ids)
+    rows = []
+    for conc in cfg.concourse_ids:
+        if conc not in demand:
+            continue
+        short = demand[conc] - supply[conc]
+        # Pad with False so each stretch has both an edge where it starts and one where it ends.
+        edges = np.flatnonzero(np.diff(np.concatenate(([False], short > 0, [False])).astype(int)))
+        for start, end in zip(edges[::2].tolist(), edges[1::2].tolist()):
+            rows.append((conc, start, end, int(short[start:end].max())))
+    return pd.DataFrame(rows, columns=["concourse", "start", "end", "short_by"])
+
+
 def suggest_roster(turns: pd.DataFrame, cfg: Config, shift_len_min: int = 510,
                    step_min: int = 30, earliest: str = "04:00", latest: str = "16:30",
                    time_limit_s: float = 10.0) -> pd.DataFrame:
     """Fewest crew per concourse whose shifts cover peak demand in every
-    15-minute bin. Integer program solved with OR-Tools CP-SAT.
+    15-minute bin they can reach. Integer program solved with OR-Tools CP-SAT.
 
     Shifts are `shift_len_min` long and may start every `step_min` minutes
-    between `earliest` and `latest`."""
+    between `earliest` and `latest`. Demand outside every possible shift (late
+    flights, when shifts are short) is left uncovered; check the result with
+    `coverage_gaps`."""
     from ortools.sat.python import cp_model
 
     tasks = crew_tasks(turns, cfg)
@@ -119,13 +140,10 @@ def suggest_roster(turns: pd.DataFrame, cfg: Config, shift_len_min: int = 510,
         model = cp_model.CpModel()
         ub = int(d.max())
         x = {s: model.NewIntVar(0, ub, f"x{s}") for s in starts}
-        uncoverable = []
         for b, n in need.items():
             covering = [x[s] for s in starts if s <= b and b + bin_len <= s + shift_len_min]
             if covering:
                 model.Add(sum(covering) >= n)
-            else:
-                uncoverable.append(b)
         # Fewest people; tie-break toward fewer distinct shift starts.
         used = {s: model.NewBoolVar(f"u{s}") for s in starts}
         for s in starts:

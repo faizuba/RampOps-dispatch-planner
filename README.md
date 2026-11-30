@@ -57,7 +57,8 @@ and again to load bags and push back. Demand is computed minute by minute per co
 the rostered shifts.
 
 **Roster suggestion.** For each concourse, a CP-SAT integer program picks how many agents start at each
-allowed shift start so that every 15-minute slot is covered at peak, minimizing total headcount.
+allowed shift start so that every 15-minute slot those shifts can reach is covered at peak, minimizing
+total headcount. The app lists any times the roster leaves short, such as late flights with short shifts.
 
 **Truck dispatch.** Every flight that needs fuel or catering becomes a job with a time window: it can start
 a few minutes after block-in and must finish a set time before departure. Fuel trucks carry 10,000 gal and
