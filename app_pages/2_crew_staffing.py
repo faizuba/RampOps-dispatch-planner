@@ -4,7 +4,8 @@ import streamlit as st
 
 from core.staffing import roster_hours, short_staffed, suggest_roster
 from core.timeutil import fmt_hhmm, parse_hhmm
-from ui.state import config, crew_coverage, replace_roster, roster_base, set_roster, turns
+from ui.state import (config, crew_coverage, replace_roster, roster_base, roster_editor_key, set_roster,
+                      set_roster_draft, turns)
 from ui.style import diverging_scale, sequential_scale, series, tidy
 
 cfg = config()
@@ -23,7 +24,7 @@ with left:
     st.caption("Edit headcounts or shift times; charts update as you type. Times are HH:MM, use 24:30 "
                "for half past midnight.")
     edited = st.data_editor(
-        roster_base(), key=f"roster_editor_{st.session_state.get('roster_ver', 0)}",
+        roster_base(), key=roster_editor_key(),
         num_rows="dynamic", hide_index=True, width="stretch", height=360,
         column_config={
             "concourse": st.column_config.SelectboxColumn("Concourse", options=cfg.concourse_ids, required=True),
@@ -34,6 +35,7 @@ with left:
                                                        required=True),
         },
     )
+set_roster_draft(edited)
 problems, keep = [], []
 clean = edited.dropna(subset=["concourse", "start", "end", "headcount"]).copy()
 for r in clean.itertuples():
