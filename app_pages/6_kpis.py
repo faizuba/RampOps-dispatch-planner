@@ -3,16 +3,17 @@ import streamlit as st
 
 from core.kpis import by_concourse, delay_causes, export_tables, summarize, zip_tables
 from core.timeutil import fmt_hhmm
-from ui.state import baseline_scenario, config, crew_coverage, roster, run_sim, schedule_label, turns
+from ui.state import baseline_scenario, config, crew_coverage, roster, run_sim, schedule_label, turns, what_if_scenario
 from ui.style import series, tidy
 
 cfg = config()
 
 st.title("KPIs & export")
-has_scenario = "scenario" in st.session_state
+scenario = what_if_scenario()
+has_scenario = scenario is not None
 choice = st.segmented_control("Show", ["What-if scenario", "Baseline"],
                               default="What-if scenario" if has_scenario else "Baseline") or "Baseline"
-sc = st.session_state["scenario"] if (choice == "What-if scenario" and has_scenario) else baseline_scenario()
+sc = scenario if (choice == "What-if scenario" and has_scenario) else baseline_scenario()
 if choice == "What-if scenario" and not has_scenario:
     st.info("No what-if scenario yet, so this is the baseline. Set one up on the What-if simulator page.")
 sim = run_sim(sc)

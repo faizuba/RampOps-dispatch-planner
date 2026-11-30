@@ -12,9 +12,13 @@ from core.routing import DispatchResult, build_jobs, fleet_from_config, greedy_d
 from core.schedule import generate_schedule, load_schedule_csv, template_csv
 from core.simulation import Scenario, SimResult, scenario_from_ui, simulate
 from core.staffing import coverage
+from core.timeutil import parse_hhmm
 
 DEFAULT_TURNS = 300
 DEFAULT_SEED = 7
+MAX_TRUCKS = 40
+# Each fleet's slider on the what-if page.
+WHAT_IF_TRUCKS = {"fueling": "wi_fuel", "catering": "wi_cat"}
 
 
 # --------------------------------------------------------------------------
@@ -82,17 +86,32 @@ def set_roster(df: pd.DataFrame) -> None:
     st.session_state["roster"] = df.reset_index(drop=True)
 
 
+def roster_editor_key() -> str:
+    return f"roster_editor_{st.session_state.get('roster_ver', 0)}"
+
+
 def roster_base() -> pd.DataFrame:
-    """What the roster editor starts from (config file, or a loaded suggestion)."""
+    """What the roster editor starts from.
+
+    Streamlit forgets the editor's edits once another page is shown. When the
+    editor is new to the screen, start it from the last draft instead. While
+    it's on screen the base must not change, or edits would apply twice."""
     if "roster_base" not in st.session_state:
         st.session_state["roster_base"] = config().roster.copy()
+    if roster_editor_key() not in st.session_state and "roster_draft" in st.session_state:
+        st.session_state["roster_base"] = st.session_state["roster_draft"]
     return st.session_state["roster_base"]
+
+
+def set_roster_draft(df: pd.DataFrame) -> None:
+    """Remember the editor's table as typed, including unfinished rows."""
+    st.session_state["roster_draft"] = df.reset_index(drop=True)
 
 
 def replace_roster(df: pd.DataFrame) -> None:
     """Swap the editor's starting point (resets any manual edits)."""
-    st.session_state["roster_base"] = df.reset_index(drop=True)
-    st.session_state["roster"] = df.reset_index(drop=True)
+    for key in ("roster_base", "roster_draft", "roster"):
+        st.session_state[key] = df.reset_index(drop=True)
     st.session_state["roster_ver"] = st.session_state.get("roster_ver", 0) + 1
 
 
@@ -148,9 +167,58 @@ def baseline_scenario() -> Scenario:
                             seed=int(st.session_state.get("seed", DEFAULT_SEED)))
 
 
-def current_scenario() -> Scenario:
-    """The what-if settings if the user has run one, else the baseline."""
-    return st.session_state.get("scenario") or baseline_scenario()
+def init_what_if() -> None:
+    """Fill in any what-if setting that isn't set yet. The widgets read these
+    by key, so they must not be given a default value of their own."""
+    cfg = config()
+    sim = cfg.services["simulation"]
+    defaults = {
+        "wi_fuel": fleet_size("fueling"),
+        "wi_cat": fleet_size("catering"),
+        "wi_crew": 100,
+        "wi_extra": 0,
+        "wi_level": sim["default_delay_level"],
+        "wi_seed": int(st.session_state.get("seed", DEFAULT_SEED)),
+        "wi_lightning": False,
+        "wi_lstart": parse_hhmm(sim["lightning"]["default_start"]),
+        "wi_ldur": int(sim["lightning"]["default_duration_min"]),
+    }
+    for key, value in defaults.items():
+        st.session_state.setdefault(key, value)
+    if st.session_state["wi_level"] not in sim["delay_levels"]:  # removed from services.yaml
+        st.session_state["wi_level"] = sim["default_delay_level"]
+
+
+def keep_what_if() -> None:
+    """Streamlit drops a widget's value when its page isn't shown. Setting it
+    again on every run keeps the what-if settings for the whole session."""
+    if "wi_fuel" not in st.session_state:
+        return  # what-if page not opened yet
+    for key in [k for k in st.session_state if str(k).startswith("wi_")]:
+        st.session_state[key] = st.session_state[key]
+    init_what_if()
+
+
+def what_if_scenario() -> Scenario | None:
+    """The what-if page's settings, or None if it hasn't been opened."""
+    s = st.session_state
+    if "wi_fuel" not in s:
+        return None
+    return Scenario(fuel_trucks=int(s["wi_fuel"]), catering_trucks=int(s["wi_cat"]),
+                    crew_pct=float(s["wi_crew"]), extra_flights=int(s["wi_extra"]),
+                    delay_level=s["wi_level"], lightning=bool(s["wi_lightning"]),
+                    lightning_start=int(s["wi_lstart"]), lightning_duration=int(s["wi_ldur"]),
+                    seed=int(s["wi_seed"]))
+
+
+def _follow_fleet(service: str) -> None:
+    """When the sidebar fleet changes, move the what-if slider with it, unless
+    it was already set to something else for the scenario."""
+    size, seen_key, slider = fleet_size(service), f"fleet_seen_{service}", WHAT_IF_TRUCKS[service]
+    seen = st.session_state.get(seen_key)
+    if seen is not None and seen != size and st.session_state.get(slider) == seen:
+        st.session_state[slider] = size
+    st.session_state[seen_key] = size
 
 
 # --------------------------------------------------------------------------
@@ -158,6 +226,7 @@ def current_scenario() -> Scenario:
 # --------------------------------------------------------------------------
 def sidebar() -> None:
     cfg = config()
+    keep_what_if()
     with st.sidebar:
         st.markdown(f"**{cfg.code}** · {cfg.airport['name']}")
         st.date_input("Operating day", value=dt.date.today(), key="ops_date")
@@ -188,6 +257,8 @@ def sidebar() -> None:
         st.divider()
         st.caption("Fleet on duty")
         c1, c2 = st.columns(2)
-        c1.number_input("Fuel trucks", 1, 40, int(cfg.services["fueling"]["fleet_size"]), key="fleet_fueling")
-        c2.number_input("Catering", 1, 40, int(cfg.services["catering"]["fleet_size"]), key="fleet_catering")
+        c1.number_input("Fuel trucks", 1, MAX_TRUCKS, int(cfg.services["fueling"]["fleet_size"]), key="fleet_fueling")
+        c2.number_input("Catering", 1, MAX_TRUCKS, int(cfg.services["catering"]["fleet_size"]), key="fleet_catering")
+        for service in WHAT_IF_TRUCKS:
+            _follow_fleet(service)
         st.caption("Edit `config/` to change gates, aircraft, service times and the crew roster.")
