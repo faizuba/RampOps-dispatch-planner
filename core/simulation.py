@@ -26,7 +26,7 @@ import numpy as np
 import pandas as pd
 
 from .config import Config
-from .routing import DispatchResult, GreedyDispatcher, avoid_closures, fleet_from_config, make_job
+from .routing import JOB_COLUMNS, DispatchResult, GreedyDispatcher, avoid_closures, fleet_from_config, make_job
 from .schedule import generate_schedule
 from .staffing import HORIZON_MIN, minute_supply
 from .timeutil import parse_hhmm
@@ -234,8 +234,9 @@ def simulate(turns: pd.DataFrame, cfg: Config, roster: pd.DataFrame, scenario: S
             heapq.heappush(heap, (key, j, j))
 
     flights = pd.DataFrame(out)
-    fuel_res = fuel_d.finish(pd.DataFrame(fuel_jobs), method="greedy (live)")
-    cat_res = cat_d.finish(pd.DataFrame(cat_jobs), method="greedy (live)")
+    # Name the columns: the list is empty when no flight needs that truck.
+    fuel_res = fuel_d.finish(pd.DataFrame(fuel_jobs, columns=JOB_COLUMNS), method="greedy (live)")
+    cat_res = cat_d.finish(pd.DataFrame(cat_jobs, columns=JOB_COLUMNS), method="greedy (live)")
     crew_df, crew_tl = _crew_tables(crew, cfg)
     return SimResult(scenario, flights, fuel_res, cat_res, crew_df, crew_tl, closures)
 

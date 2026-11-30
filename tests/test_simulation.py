@@ -2,6 +2,7 @@ import pandas as pd
 import pytest
 
 from core.kpis import compare, export_tables, summarize, zip_tables
+from core.schedule import load_schedule_csv
 from core.simulation import CAUSE_LIGHTNING, Scenario, simulate
 from core.staffing import suggest_roster
 
@@ -78,3 +79,18 @@ def test_exports(cfg, turns, roster):
     assert zip_tables(tables)[:2] == b"PK"
     k = summarize(sim)
     assert len(compare(k, k)) > 10
+
+
+def test_day_with_only_hydrant_aircraft(cfg):
+    # No flight needs a fuel truck, so the fuel job list is empty.
+    csv = "airline,aircraft_type,sta,std\nUA,B789,10:00,13:00\nUA,B789,12:00,15:00\n"
+    turns = load_schedule_csv(csv, cfg).turns
+    assert (cfg.aircraft.loc[turns["aircraft_type"], "fuel_source"] == "hydrant").all()
+    sim = simulate(turns, cfg, cfg.roster, Scenario())
+    assert len(sim.flights) == 2
+    assert sim.fuel.summary["jobs"] == 0
+    assert sim.catering.summary["jobs"] == 2
+    # The KPI page builds these from the same result.
+    assert summarize(sim)["fuel_late_jobs"] == 0
+    tables = export_tables(sim)
+    assert set(tables["truck_jobs"]["service"]) == {"catering"}
