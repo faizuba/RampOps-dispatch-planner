@@ -5,7 +5,7 @@ Run locally:  streamlit run app.py
 
 import streamlit as st
 
-from ui.state import sidebar
+from ui.state import require_config, sidebar
 
 st.set_page_config(page_title="RampOps · ORD", page_icon="✈️", layout="wide")
 
@@ -27,5 +27,6 @@ pages = {
 }
 
 nav = st.navigation(pages)
+require_config()
 sidebar()
 nav.run()

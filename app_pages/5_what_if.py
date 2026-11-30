@@ -4,7 +4,8 @@ import streamlit as st
 from core.kpis import compare, delay_causes, hourly_otp, summarize
 from core.simulation import CAUSES
 from core.timeutil import fmt_hhmm
-from ui.state import MAX_TRUCKS, baseline_scenario, config, init_what_if, run_sim, what_if_scenario
+from ui.state import (CLOSURE_MAX, CLOSURE_MIN, CLOSURE_STARTS, baseline_scenario, config, init_what_if,
+                      max_trucks, run_sim, what_if_scenario)
 from ui.style import pal, series, tidy
 
 cfg = config()
@@ -19,9 +20,9 @@ st.caption("Change resources and conditions, then compare against the baseline d
 
 with st.container(border=True):
     c1, c2, c3 = st.columns(3)
-    c1.slider("Fuel trucks", 1, MAX_TRUCKS, key="wi_fuel",
+    c1.slider("Fuel trucks", 1, max_trucks("fueling"), key="wi_fuel",
               help="Follows the sidebar until you change it here.")
-    c1.slider("Catering trucks", 1, MAX_TRUCKS, key="wi_cat",
+    c1.slider("Catering trucks", 1, max_trucks("catering"), key="wi_cat",
               help="Follows the sidebar until you change it here.")
     c2.slider("Crew turnout (% of roster)", 40, 150, step=5, key="wi_crew",
               help="Below 100% simulates call-outs; above 100% adds staff to every shift.")
@@ -33,9 +34,9 @@ with st.container(border=True):
     l1, l2, l3 = st.columns([1.2, 1.5, 1.5])
     lightning = l1.toggle("Lightning ramp closure", key="wi_lightning",
                           help="Ramp is cleared: no fueling, catering, bag work, block-in or pushback.")
-    l_start = l2.select_slider("Closure starts", options=list(range(6 * 60, 23 * 60, 15)),
+    l_start = l2.select_slider("Closure starts", options=CLOSURE_STARTS,
                                format_func=fmt_hhmm, disabled=not lightning, key="wi_lstart")
-    l_dur = l3.slider("Closure length (min)", 15, 180, step=15, disabled=not lightning, key="wi_ldur")
+    l_dur = l3.slider("Closure length (min)", CLOSURE_MIN, CLOSURE_MAX, step=15, disabled=not lightning, key="wi_ldur")
 
 scen = what_if_scenario()
 base_sc = baseline_scenario()
