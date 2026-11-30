@@ -2,7 +2,7 @@ import numpy as np
 import plotly.graph_objects as go
 import streamlit as st
 
-from core.staffing import roster_hours, short_staffed, suggest_roster
+from core.staffing import coverage_gaps, roster_hours, short_staffed, suggest_roster
 from core.timeutil import fmt_hhmm, parse_hhmm
 from ui.state import (config, crew_coverage, replace_roster, roster_base, roster_editor_key, set_roster,
                       set_roster_draft, turns)
@@ -56,8 +56,9 @@ set_roster(clean)
 with right:
     st.metric("Crew hours scheduled", f"{roster_hours(clean):,.0f} h")
     st.markdown("**Suggest a roster**")
-    st.caption("Finds the fewest agents per concourse whose 8.5-hour shifts cover peak demand in every "
-               "15-minute slot (integer program, OR-Tools CP-SAT).")
+    st.caption("Finds the fewest agents per concourse whose shifts cover peak demand in every 15-minute "
+               "slot they can reach. Shifts start between 04:00 and 16:30 (integer program, OR-Tools "
+               "CP-SAT).")
     c1, c2 = st.columns(2)
     shift_h = c1.number_input("Shift length (h)", 6.0, 12.0, 8.5, 0.5)
     step = c2.selectbox("Start times every", [15, 30, 60], index=1, format_func=lambda m: f"{m} min")
@@ -74,8 +75,19 @@ with right:
         st.rerun()
     if "roster_suggestion_hours" in st.session_state:
         before, after = st.session_state["roster_suggestion_hours"]
-        st.info(f"Loaded suggestion: {after:,.0f} crew hours (was {before:,.0f}). It covers scheduled "
-                "demand exactly, so the what-if simulator will show how it handles delays.")
+        st.info(f"Loaded suggestion: {after:,.0f} crew hours (was {before:,.0f}).")
+        # Check the roster as it is now: it may have been edited, or the flights changed.
+        gaps = coverage_gaps(df, clean, cfg)
+        if gaps.empty:
+            st.success("This roster covers all scheduled demand. Try it in the what-if simulator to see how "
+                       "it handles delays.")
+        else:
+            lines = []
+            for conc, g in gaps.groupby("concourse", sort=False):
+                times = ", ".join(f"{fmt_hhmm(a)}–{fmt_hhmm(b)}" for a, b in zip(g["start"], g["end"]))
+                lines.append(f"- **{conc}**: {times} (up to {g['short_by'].max()} short)")
+            st.warning("This roster doesn't cover all scheduled demand. Longer shifts or extra late shifts "
+                       "may help.\n\n" + "\n".join(lines))
     st.download_button("Download roster (CSV)", clean.to_csv(index=False), "crew_roster.csv", "text/csv",
                        help="Save as config/crew_roster.csv to make it the default.")
 

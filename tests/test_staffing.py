@@ -1,6 +1,10 @@
 import numpy as np
+import pandas as pd
+import pytest
 
-from core.staffing import coverage, crew_tasks, minute_demand, minute_supply, roster_hours, suggest_roster
+from core.schedule import generate_schedule
+from core.staffing import (coverage, coverage_gaps, crew_tasks, minute_demand, minute_supply, roster_hours,
+                           suggest_roster)
 
 
 def test_two_tasks_per_turn(cfg, turns):
@@ -20,7 +24,6 @@ def test_minute_demand_matches_brute_force(cfg, turns):
 
 
 def test_supply_counts_overnight_shift(cfg):
-    import pandas as pd
     roster = pd.DataFrame([{"concourse": "B", "shift": "x", "start": "22:00", "end": "06:00", "headcount": 5}])
     sup = minute_supply(roster, ["B"])
     assert sup["B"][23 * 60] == 5
@@ -43,3 +46,37 @@ def test_coverage_gap_is_scheduled_minus_demand(cfg, turns):
     cov = coverage(turns, cfg.roster, cfg)
     assert set(cov["group"]) <= set(cfg.concourse_ids)
     assert np.array_equal(cov["gap"], cov["scheduled"] - cov["demand"])
+
+
+def test_coverage_gaps_finds_exact_times_and_worst_shortfall(cfg):
+    turns = pd.DataFrame([{"turn_id": "T1", "concourse": "B", "gate": "B1", "aircraft_type": "B738",
+                           "sta": 600, "std": 720}])
+    tasks = crew_tasks(turns, cfg).set_index("kind")
+    crew = int(tasks.loc["arrival", "crew"])
+    start, end = int(tasks.loc["departure", "start"]), int(tasks.loc["departure", "end"])
+
+    def roster(headcount, shift_end):
+        return pd.DataFrame([{"concourse": "B", "shift": "x", "start": "08:00",
+                              "end": f"{shift_end // 60:02d}:{shift_end % 60:02d}", "headcount": headcount}])
+
+    assert coverage_gaps(turns, roster(crew, end), cfg).empty
+    # The shift ends partway through loading the departure.
+    gaps = coverage_gaps(turns, roster(crew, start + 7), cfg)
+    assert gaps.to_dict("records") == [{"concourse": "B", "start": start + 7, "end": end, "short_by": crew}]
+    # One agent short for both tasks.
+    gaps = coverage_gaps(turns, roster(crew - 1, end), cfg)
+    assert gaps["short_by"].tolist() == [1, 1]
+    # No shifts at all.
+    gaps = coverage_gaps(turns, roster(0, end), cfg)
+    assert gaps["short_by"].tolist() == [crew, crew]
+
+
+@pytest.mark.parametrize("hours,has_gaps", [(6, True), (8.5, False)])
+def test_coverage_gaps_for_suggested_rosters(cfg, hours, has_gaps):
+    # Six-hour shifts can't reach the last flights: the latest start is 16:30.
+    day = generate_schedule(cfg, 300, seed=7)
+    sug = suggest_roster(day, cfg, shift_len_min=int(hours * 60), time_limit_s=5)
+    gaps = coverage_gaps(day, sug, cfg)
+    assert (not gaps.empty) == has_gaps
+    if has_gaps:
+        assert gaps["start"].min() >= 22 * 60 + 30
