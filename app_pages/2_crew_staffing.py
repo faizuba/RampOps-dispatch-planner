@@ -40,7 +40,9 @@ problems, keep = [], []
 clean = edited.dropna(subset=["concourse", "start", "end", "headcount"]).copy()
 for r in clean.itertuples():
     try:
-        parse_hhmm(r.start), parse_hhmm(r.end)
+        # One call per line: Streamlit prints a bare tuple onto the page.
+        parse_hhmm(r.start)
+        parse_hhmm(r.end)
         keep.append(True)
     except ValueError:
         problems.append(f"shift {r.shift}: can't read {r.start}–{r.end}")
