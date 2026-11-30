@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -22,6 +23,28 @@ AIRCRAFT_COLUMNS = [
 ]
 ROSTER_COLUMNS = ["concourse", "shift", "start", "end", "headcount"]
 SERVICES = ("fueling", "catering")
+
+# Every services.yaml setting the code needs, and its smallest allowed value.
+# CLOCK and TEXT mark settings that aren't plain numbers.
+CLOCK, TEXT = "clock", "text"
+_TRUCK_SETTINGS = {
+    "vehicle_name": TEXT, "depot": TEXT, "fleet_size": 1, "capacity": 1, "reload_min": 0,
+    "start_after_block_in_min": 0, "finish_before_std_min": 0,
+}
+SERVICE_SETTINGS = {
+    "day": {"start": CLOCK, "end": CLOCK, "chart_start": CLOCK, "chart_end": CLOCK},
+    "turnaround": {"gate_buffer_min": 0, "on_time_threshold_min": 0, "d15_threshold_min": 0},
+    "ramp_crew": {"arrival_lead_min": 0, "pushback_min": 0},
+    "fueling": _TRUCK_SETTINGS,
+    "catering": _TRUCK_SETTINGS,
+    "optimizer": {"time_limit_s": 1, "late_penalty_per_min": 0, "max_late_min": 0, "drop_penalty": 0},
+    "simulation": {"default_delay_level": TEXT},
+}
+DELAY_LEVEL_SETTINGS = {"label": TEXT, "p_late": 0, "mean_late_min": 0, "early_min": None, "late_jitter_min": None}
+
+
+class ConfigError(ValueError):
+    """A config file is missing or has a mistake. The message says where."""
 
 
 @dataclass
@@ -74,18 +97,94 @@ def _read_text(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
+@contextmanager
+def _reading(name: str):
+    """Turn any error while reading a file into a ConfigError that names it."""
+    try:
+        yield
+    except ConfigError:
+        raise
+    except FileNotFoundError as exc:
+        raise ConfigError(f"{name} is missing from the config folder") from exc
+    except KeyError as exc:
+        raise ConfigError(f"{name}: missing {exc}") from exc
+    except (AttributeError, OSError, TypeError, ValueError, yaml.YAMLError) as exc:
+        raise ConfigError(f"{name}: {exc}") from exc
+
+
+def _check_setting(where: str, value, kind) -> None:
+    """`kind` is CLOCK, TEXT, the smallest allowed number, or None for any number."""
+    if value is None:
+        raise ConfigError(f"services.yaml: {where} is missing")
+    if kind == TEXT:
+        return
+    if kind == CLOCK:
+        try:
+            parse_hhmm(value)
+        except ValueError as exc:
+            raise ConfigError(f"services.yaml: {where} should be a time like HH:MM, got {value!r}") from exc
+        return
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ConfigError(f"services.yaml: {where} must be a number, got {value!r}")
+    if kind is not None and value < kind:
+        raise ConfigError(f"services.yaml: {where} must be at least {kind}, got {value}")
+
+
+def _check_section(where: str, section, settings: dict) -> None:
+    if not isinstance(section, dict):
+        raise ConfigError(f"services.yaml: the {where} section is missing")
+    for key, kind in settings.items():
+        _check_setting(f"{where}.{key}", section.get(key), kind)
+
+
+def validate_services(services: dict) -> None:
+    if not isinstance(services, dict):
+        raise ConfigError("services.yaml is empty")
+    for name, settings in SERVICE_SETTINGS.items():
+        _check_section(name, services.get(name), settings)
+    for svc in SERVICES:
+        shift = services[svc].get("shift")
+        if not isinstance(shift, list) or len(shift) != 2:
+            raise ConfigError(f"services.yaml: {svc}.shift must be [start, end]")
+        for value in shift:
+            _check_setting(f"{svc}.shift", value, CLOCK)
+    sim = services["simulation"]
+    _check_section("simulation.lightning", sim.get("lightning"),
+                   {"default_start": CLOCK, "default_duration_min": 1})
+    levels = sim.get("delay_levels")
+    if not isinstance(levels, dict) or not levels:
+        raise ConfigError("services.yaml: the simulation.delay_levels section is missing")
+    for name, level in levels.items():
+        _check_section(f"simulation.delay_levels.{name}", level, DELAY_LEVEL_SETTINGS)
+    if sim["default_delay_level"] not in levels:
+        raise ConfigError(f"services.yaml: default_delay_level {sim['default_delay_level']} "
+                          f"isn't one of {list(levels)}")
+
+
+def validate_roster(roster: pd.DataFrame, concourse_ids: list[str]) -> None:
+    for line, r in enumerate(roster.itertuples(), start=2):  # the header is line 1
+        if r.concourse not in concourse_ids:
+            raise ConfigError(f"crew_roster.csv line {line}: concourse {r.concourse} isn't in airport.json")
+        for value in (r.start, r.end):
+            try:
+                parse_hhmm(value)
+            except ValueError as exc:
+                raise ConfigError(f"crew_roster.csv line {line}: shift times should look like HH:MM, "
+                                  f"got {value!r}") from exc
+
+
 def load_aircraft(path: Path) -> pd.DataFrame:
     df = pd.read_csv(path)
     missing = [c for c in AIRCRAFT_COLUMNS if c not in df.columns]
     if missing:
-        raise ValueError(f"{path.name} is missing columns: {missing}")
+        raise ConfigError(f"{path.name} is missing columns: {missing}")
     df["type"] = df["type"].astype(str).str.strip()
     df["fuel_source"] = df["fuel_source"].astype(str).str.strip().str.lower()
     bad = set(df["fuel_source"]) - {"truck", "hydrant"}
     if bad:
-        raise ValueError(f"{path.name}: fuel_source must be truck or hydrant, got {bad}")
+        raise ConfigError(f"{path.name}: fuel_source must be truck or hydrant, got {bad}")
     if df["type"].duplicated().any():
-        raise ValueError(f"{path.name}: duplicate aircraft types")
+        raise ConfigError(f"{path.name}: duplicate aircraft types")
     return df.set_index("type", drop=False)
 
 
@@ -93,9 +192,14 @@ def load_roster(path: Path) -> pd.DataFrame:
     df = pd.read_csv(path, dtype={"start": str, "end": str})
     missing = [c for c in ROSTER_COLUMNS if c not in df.columns]
     if missing:
-        raise ValueError(f"{path.name} is missing columns: {missing}")
+        raise ConfigError(f"{path.name} is missing columns: {missing}")
     df["concourse"] = df["concourse"].astype(str).str.strip()
-    df["headcount"] = df["headcount"].astype(int)
+    headcount = pd.to_numeric(df["headcount"], errors="coerce")
+    bad = headcount.isna() | (headcount < 0) | (headcount % 1 != 0)
+    if bad.any():
+        line = int(bad.to_numpy().argmax()) + 2
+        raise ConfigError(f"{path.name} line {line}: headcount must be a whole number, 0 or more")
+    df["headcount"] = headcount.astype(int)
     return df[ROSTER_COLUMNS]
 
 
@@ -104,25 +208,25 @@ def validate(airport: dict, aircraft: pd.DataFrame, services: dict) -> None:
     gates_seen: set[str] = set()
     for c in airport["concourses"]:
         if c["road_node"] not in nodes:
-            raise ValueError(f"concourse {c['id']}: unknown road_node {c['road_node']}")
+            raise ConfigError(f"airport.json: concourse {c['id']}: unknown road_node {c['road_node']}")
         for g in c["gates"]:
             if g in gates_seen:
-                raise ValueError(f"gate {g} appears twice")
+                raise ConfigError(f"airport.json: gate {g} appears twice")
             gates_seen.add(g)
         for g in c.get("widebody_gates", []):
             if g not in c["gates"]:
-                raise ValueError(f"concourse {c['id']}: widebody gate {g} isn't in its gate list")
+                raise ConfigError(f"airport.json: concourse {c['id']}: widebody gate {g} isn't in its gate list")
         for op in c["operators"]:
             for t in op["fleet"]:
                 if t not in aircraft.index:
-                    raise ValueError(f"concourse {c['id']}: aircraft type {t} not in aircraft.csv")
+                    raise ConfigError(f"airport.json: concourse {c['id']}: aircraft type {t} not in aircraft.csv")
             has_wide = any(aircraft.loc[t, "category"] == "widebody" for t in op["fleet"])
             if has_wide and not c.get("widebody_gates"):
-                raise ValueError(f"concourse {c['id']} has widebody types but no widebody_gates")
+                raise ConfigError(f"airport.json: concourse {c['id']} has widebody types but no widebody_gates")
     for svc in SERVICES:
         depot = services[svc]["depot"]
         if depot not in nodes:
-            raise ValueError(f"services.yaml {svc}.depot {depot} isn't a road node")
+            raise ConfigError(f"services.yaml {svc}.depot {depot} isn't a road node")
 
 
 def load_config(config_dir: Path | str = CONFIG_DIR) -> Config:
@@ -135,19 +239,26 @@ def load_config(config_dir: Path | str = CONFIG_DIR) -> Config:
     }
     digest = hashlib.sha1()
     for p in files.values():
-        digest.update(p.read_bytes())
+        with _reading(p.name):
+            digest.update(p.read_bytes())
 
-    airport = json.loads(_read_text(files["airport"]))
-    aircraft = load_aircraft(files["aircraft"])
-    services = yaml.safe_load(_read_text(files["services"]))
-    roster = load_roster(files["roster"])
-    validate(airport, aircraft, services)
-
-    gates = layout_gates(airport["concourses"])
-    airfield = Airfield(
-        nodes=airport["road_nodes"],
-        edges=[tuple(e) for e in airport["road_edges"]],
-        gates=gates,
-        speed_m_per_min=float(airport.get("ramp_speed_mph", 15)) * MPH_TO_M_PER_MIN,
-    )
+    with _reading("airport.json"):
+        airport = json.loads(_read_text(files["airport"]))
+    with _reading("aircraft.csv"):
+        aircraft = load_aircraft(files["aircraft"])
+    with _reading("services.yaml"):
+        services = yaml.safe_load(_read_text(files["services"]))
+        validate_services(services)
+    with _reading("crew_roster.csv"):
+        roster = load_roster(files["roster"])
+    with _reading("airport.json"):
+        validate(airport, aircraft, services)
+        validate_roster(roster, [c["id"] for c in airport["concourses"]])
+        gates = layout_gates(airport["concourses"])
+        airfield = Airfield(
+            nodes=airport["road_nodes"],
+            edges=[tuple(e) for e in airport["road_edges"]],
+            gates=gates,
+            speed_m_per_min=float(airport.get("ramp_speed_mph", 15)) * MPH_TO_M_PER_MIN,
+        )
     return Config(airport, aircraft, services, roster, airfield, digest.hexdigest()[:12])

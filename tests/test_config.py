@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from core.config import load_config
+from core.config import CONFIG_DIR, load_config
 from core.timeutil import fmt_hhmm, parse_hhmm
 
 
@@ -41,7 +41,6 @@ def test_route_polyline_ends_at_both_locations(cfg):
 
 
 def test_disconnected_road_graph_is_rejected(cfg, tmp_path):
-    from core.config import CONFIG_DIR
     for name in ["aircraft.csv", "services.yaml", "crew_roster.csv"]:
         (tmp_path / name).write_bytes((CONFIG_DIR / name).read_bytes())
     airport = json.loads((CONFIG_DIR / "airport.json").read_text())
@@ -59,3 +58,46 @@ def test_parse_hhmm(text, minutes):
 def test_fmt_hhmm_rolls_past_midnight():
     assert fmt_hhmm(330) == "05:30"
     assert fmt_hhmm(1470) == "00:30+1"
+
+
+@pytest.fixture
+def config_copy(tmp_path):
+    for f in CONFIG_DIR.iterdir():
+        if f.is_file():
+            (tmp_path / f.name).write_bytes(f.read_bytes())
+    return tmp_path
+
+
+def replace_in(path, old, new):
+    text = path.read_text()
+    assert old in text
+    path.write_text(text.replace(old, new, 1))
+
+
+@pytest.mark.parametrize("name,old,new,message", [
+    ("services.yaml", "reload_min: 20", "reload_mn: 20", r"services\.yaml: fueling\.reload_min is missing"),
+    ("services.yaml", "fleet_size: 12", "fleet_size: twelve", r"fueling\.fleet_size must be a number"),
+    ("services.yaml", "fleet_size: 12", "fleet_size: 0", r"fueling\.fleet_size must be at least 1"),
+    ("services.yaml", "time_limit_s: 8", "time_limit_s: 0", r"optimizer\.time_limit_s must be at least 1"),
+    ("services.yaml", 'chart_start: "05:00"', 'chart_start: "5am"', r"day\.chart_start .*HH:MM"),
+    ("services.yaml", 'shift: ["04:30", "24:30"]', 'shift: ["04:30"]', r"fueling\.shift must be \[start, end\]"),
+    ("services.yaml", "default_delay_level: typical", "default_delay_level: usual", r"usual isn't one of"),
+    ("services.yaml", "depot: FUEL_FARM", "depot: FUEL_FRAM", r"FUEL_FRAM isn't a road node"),
+    ("services.yaml", "optimizer:", "optimizer: [", r"services\.yaml: "),
+    ("airport.json", "{", "{,", r"airport\.json: "),
+    ("airport.json", '"road_nodes"', '"road_nods"', r"airport\.json: missing .*road_nodes"),
+    ("aircraft.csv", "fuel_uplift_gal", "fuel_gal", r"aircraft\.csv is missing columns"),
+    ("crew_roster.csv", "B,B-AM,04:30", "Q,B-AM,04:30", r"crew_roster\.csv line 2: .*Q isn't in airport\.json"),
+    ("crew_roster.csv", "B,B-AM,04:30", "B,B-AM,early", r"crew_roster\.csv line 2: .*HH:MM"),
+    ("crew_roster.csv", "B,B-AM,04:30,13:00,14", "B,B-AM,04:30,13:00,", r"crew_roster\.csv line 2: headcount"),
+])
+def test_config_mistakes_name_the_file_and_setting(config_copy, name, old, new, message):
+    replace_in(config_copy / name, old, new)
+    with pytest.raises(ValueError, match=message):
+        load_config(config_copy)
+
+
+def test_missing_config_file_is_named(config_copy):
+    (config_copy / "aircraft.csv").unlink()
+    with pytest.raises(ValueError, match="aircraft.csv is missing"):
+        load_config(config_copy)

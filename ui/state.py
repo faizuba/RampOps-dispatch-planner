@@ -7,7 +7,7 @@ import datetime as dt
 import pandas as pd
 import streamlit as st
 
-from core.config import CONFIG_DIR, Config, load_config
+from core.config import CONFIG_DIR, Config, ConfigError, load_config
 from core.routing import DispatchResult, build_jobs, fleet_from_config, greedy_dispatch, solve_ortools
 from core.schedule import generate_schedule, load_schedule_csv, template_csv
 from core.simulation import Scenario, SimResult, scenario_from_ui, simulate
@@ -17,6 +17,8 @@ from core.timeutil import parse_hhmm
 DEFAULT_TURNS = 300
 DEFAULT_SEED = 7
 MAX_TRUCKS = 40
+CLOSURE_STARTS = list(range(6 * 60, 23 * 60, 15))
+CLOSURE_MIN, CLOSURE_MAX = 15, 180  # minutes
 # Each fleet's slider on the what-if page.
 WHAT_IF_TRUCKS = {"fueling": "wi_fuel", "catering": "wi_cat"}
 
@@ -24,15 +26,55 @@ WHAT_IF_TRUCKS = {"fueling": "wi_fuel", "catering": "wi_cat"}
 # --------------------------------------------------------------------------
 # Config & schedule
 # --------------------------------------------------------------------------
-@st.cache_resource(show_spinner=False)
-def _load_config(_stamp: tuple) -> Config:
-    return load_config(CONFIG_DIR)
+# Streamlit leaves arguments that start with "_" out of the cache key, so
+# `stamp` must not start with one or config edits would never be noticed.
+@st.cache_resource(show_spinner=False, max_entries=2)
+def _load_config(config_dir: str, stamp: tuple) -> Config:
+    return load_config(config_dir)
 
 
 def config() -> Config:
     """Reloads automatically when any file in config/ is edited."""
     stamp = tuple(sorted((p.name, p.stat().st_mtime_ns) for p in CONFIG_DIR.iterdir() if p.is_file()))
-    return _load_config(stamp)
+    return _load_config(str(CONFIG_DIR), stamp)
+
+
+def _hold_widgets(*prefixes: str) -> None:
+    """Keep widgets' values through a run that doesn't show them. Streamlit
+    would otherwise drop them; setting a value again keeps it."""
+    for key in [k for k in st.session_state if str(k).startswith(prefixes)]:
+        st.session_state[key] = st.session_state[key]
+
+
+def require_config() -> None:
+    """Stop with a readable message if a config file has a mistake."""
+    try:
+        config()
+    except ConfigError as exc:
+        _hold_widgets("wi_", "fleet_", "n_turns", "seed", "source", "ops_date")
+        st.error(f"There's a problem in the `config/` folder: {exc}")
+        st.write("Fix the file and save it, then check again.")
+        st.button("Check again", key="config_retry", type="primary")
+        st.stop()
+
+
+def sync_config() -> None:
+    """Bring config file edits into an open session, which keeps its own copy
+    of the roster and fleet sizes. Only a value that changed in its file
+    replaces what's in the session."""
+    cfg = config()
+    seen = st.session_state.get("file_roster")
+    if seen is not None and not seen.equals(cfg.roster):
+        replace_roster(cfg.roster.copy())
+        st.session_state.pop("roster_suggestion_hours", None)
+        st.toast("crew_roster.csv changed, so the roster was reloaded.")
+    st.session_state["file_roster"] = cfg.roster
+    for service in WHAT_IF_TRUCKS:
+        size, seen_key = int(cfg.services[service]["fleet_size"]), f"file_fleet_{service}"
+        if st.session_state.get(seen_key, size) != size:
+            st.session_state[f"fleet_{service}"] = size
+        st.session_state.setdefault(f"fleet_{service}", size)
+        st.session_state[seen_key] = size
 
 
 @st.cache_data(show_spinner="Generating flights…")
@@ -148,6 +190,11 @@ def fleet_size(service: str) -> int:
     return int(st.session_state.get(f"fleet_{service}", config().services[service]["fleet_size"]))
 
 
+def max_trucks(service: str) -> int:
+    """Upper limit for truck inputs: 40, or the config file's fleet if it's bigger."""
+    return max(MAX_TRUCKS, int(config().services[service]["fleet_size"]))
+
+
 # --------------------------------------------------------------------------
 # Simulation
 # --------------------------------------------------------------------------
@@ -187,6 +234,12 @@ def init_what_if() -> None:
         st.session_state.setdefault(key, value)
     if st.session_state["wi_level"] not in sim["delay_levels"]:  # removed from services.yaml
         st.session_state["wi_level"] = sim["default_delay_level"]
+    # A config file can hold values the sliders don't offer; use the nearest one.
+    for service, key in WHAT_IF_TRUCKS.items():
+        st.session_state[key] = min(st.session_state[key], max_trucks(service))
+    start = st.session_state["wi_lstart"]
+    st.session_state["wi_lstart"] = min(CLOSURE_STARTS, key=lambda m: abs(m - start))
+    st.session_state["wi_ldur"] = min(max(st.session_state["wi_ldur"], CLOSURE_MIN), CLOSURE_MAX)
 
 
 def keep_what_if() -> None:
@@ -194,8 +247,7 @@ def keep_what_if() -> None:
     again on every run keeps the what-if settings for the whole session."""
     if "wi_fuel" not in st.session_state:
         return  # what-if page not opened yet
-    for key in [k for k in st.session_state if str(k).startswith("wi_")]:
-        st.session_state[key] = st.session_state[key]
+    _hold_widgets("wi_")
     init_what_if()
 
 
@@ -226,6 +278,7 @@ def _follow_fleet(service: str) -> None:
 # --------------------------------------------------------------------------
 def sidebar() -> None:
     cfg = config()
+    sync_config()
     keep_what_if()
     with st.sidebar:
         st.markdown(f"**{cfg.code}** · {cfg.airport['name']}")
@@ -257,8 +310,8 @@ def sidebar() -> None:
         st.divider()
         st.caption("Fleet on duty")
         c1, c2 = st.columns(2)
-        c1.number_input("Fuel trucks", 1, MAX_TRUCKS, int(cfg.services["fueling"]["fleet_size"]), key="fleet_fueling")
-        c2.number_input("Catering", 1, MAX_TRUCKS, int(cfg.services["catering"]["fleet_size"]), key="fleet_catering")
+        c1.number_input("Fuel trucks", 1, max_trucks("fueling"), key="fleet_fueling")
+        c2.number_input("Catering", 1, max_trucks("catering"), key="fleet_catering")
         for service in WHAT_IF_TRUCKS:
             _follow_fleet(service)
         st.caption("Edit `config/` to change gates, aircraft, service times and the crew roster.")

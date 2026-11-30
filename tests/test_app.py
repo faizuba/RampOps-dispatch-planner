@@ -5,6 +5,9 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
+import ui.state
+from core.config import CONFIG_DIR
+
 APP = str(Path(__file__).resolve().parent.parent / "app.py")
 PAGES = [
     "app_pages/0_overview.py",
@@ -114,3 +117,78 @@ def test_staffing_page_has_no_stray_output(fresh_app):
     at = fresh_app
     open_page(at, STAFFING)
     assert [m.value for m in at.markdown if m.value.startswith("`")] == []
+
+
+@pytest.fixture
+def live_config(tmp_path, monkeypatch):
+    """A copy of config/ that the app reads, so a test can edit it."""
+    for f in CONFIG_DIR.iterdir():
+        if f.is_file():
+            (tmp_path / f.name).write_bytes(f.read_bytes())
+    monkeypatch.setattr(ui.state, "CONFIG_DIR", tmp_path)
+
+    def edit(name, old, new):
+        text = (tmp_path / name).read_text()
+        assert old in text
+        (tmp_path / name).write_text(text.replace(old, new, 1))
+
+    return edit
+
+
+def test_roster_file_edit_reaches_an_open_session(live_config, fresh_app):
+    at = fresh_app
+    open_page(at, STAFFING)
+    before = at.session_state["roster"]["headcount"].sum()
+    live_config("crew_roster.csv", "B,B-AM,04:30,13:00,14", "B,B-AM,04:30,13:00,64")
+    at.run()
+    assert at.session_state["roster"]["headcount"].sum() == before + 50
+
+
+def test_other_config_edits_keep_roster_changes(live_config, fresh_app):
+    at = fresh_app
+    open_page(at, STAFFING)
+    edited = at.session_state["roster"].assign(headcount=3)
+    at.session_state["roster_draft"] = at.session_state["roster"] = edited
+    open_page(at, KPIS)
+    live_config("services.yaml", "reload_min: 20", "reload_min: 30")
+    at.run()
+    assert set(at.session_state["roster"]["headcount"]) == {3}
+
+
+def test_fleet_size_edit_reaches_an_open_session(live_config, fresh_app):
+    at = fresh_app
+    open_page(at, WHAT_IF)
+    live_config("services.yaml", "fleet_size: 12", "fleet_size: 45")  # above the usual 40
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert at.number_input(key="fleet_fueling").value == 45
+    assert at.slider(key="wi_fuel").value == 45
+    assert at.number_input(key="fleet_catering").value == 12
+
+
+def test_config_mistake_shows_a_message_and_recovers(live_config, fresh_app):
+    at = fresh_app
+    open_page(at, WHAT_IF)
+    at.slider(key="wi_crew").set_value(60)
+    at.number_input(key="fleet_catering").set_value(9).run()
+    live_config("services.yaml", "depot: FUEL_FARM", "depot: FUEL_FRAM")
+    at.run()
+    assert not at.exception
+    assert "FUEL_FRAM" in at.error[0].value
+    live_config("services.yaml", "depot: FUEL_FRAM", "depot: FUEL_FARM")
+    at.button(key="config_retry").click().run()
+    assert not at.exception and not at.error
+    assert at.slider(key="wi_crew").value == 60
+    assert at.number_input(key="fleet_catering").value == 9
+    assert at.slider(key="n_turns").value == 60
+
+
+def test_unusual_but_valid_settings_still_open(live_config, fresh_app):
+    at = fresh_app
+    live_config("services.yaml", "time_limit_s: 8", "time_limit_s: 1")
+    live_config("services.yaml", 'default_start: "16:00"', 'default_start: "16:10"')
+    live_config("services.yaml", "default_duration_min: 45", "default_duration_min: 240")
+    open_page(at, "app_pages/3_dispatch.py")
+    open_page(at, WHAT_IF)
+    assert at.session_state["wi_lstart"] == 16 * 60 + 15
+    assert at.session_state["wi_ldur"] == 180
