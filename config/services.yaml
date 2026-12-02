@@ -3,7 +3,6 @@
 # midnight use 24:xx (e.g. "24:30" = 00:30 the next morning).
 
 day:
-  start: "04:30"            # first crew shift / truck availability
   end: "25:00"              # last possible pushback considered
   chart_start: "05:00"      # range shown on charts
   chart_end: "24:30"

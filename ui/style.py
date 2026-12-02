@@ -85,7 +85,3 @@ def tidy(fig: go.Figure, height: int = 380, legend: bool = True, title: str | No
     fig.update_xaxes(gridcolor=p["grid"], linecolor=p["axis"], zeroline=False)
     fig.update_yaxes(gridcolor=p["grid"], linecolor=p["axis"], zeroline=False)
     return fig
-
-
-def status_badge(ok: bool, good: str, bad: str) -> str:
-    return f":green[✔ {good}]" if ok else f":red[⚠ {bad}]"

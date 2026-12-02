@@ -32,7 +32,7 @@ _TRUCK_SETTINGS = {
     "start_after_block_in_min": 0, "finish_before_std_min": 0,
 }
 SERVICE_SETTINGS = {
-    "day": {"start": CLOCK, "end": CLOCK, "chart_start": CLOCK, "chart_end": CLOCK},
+    "day": {"end": CLOCK, "chart_start": CLOCK, "chart_end": CLOCK},
     "turnaround": {"gate_buffer_min": 0, "on_time_threshold_min": 0, "d15_threshold_min": 0},
     "ramp_crew": {"arrival_lead_min": 0, "pushback_min": 0},
     "fueling": _TRUCK_SETTINGS,
@@ -72,15 +72,6 @@ class Config:
     @property
     def gates(self) -> pd.DataFrame:
         return self.airfield.gates
-
-    def concourse(self, cid: str) -> dict:
-        for c in self.concourses:
-            if c["id"] == cid:
-                return c
-        raise KeyError(cid)
-
-    def day_start(self) -> int:
-        return parse_hhmm(self.services["day"]["start"])
 
     def day_end(self) -> int:
         return parse_hhmm(self.services["day"]["end"])
