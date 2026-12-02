@@ -45,10 +45,6 @@ def fmt_hhmm(minutes) -> str:
     return text
 
 
-def to_timestamp(minutes, base_date: dt.date) -> pd.Timestamp:
-    """Minutes after midnight -> pandas Timestamp on the operating date (for charts)."""
-    return pd.Timestamp(base_date) + pd.to_timedelta(minutes, unit="min")
-
-
 def to_timestamps(series: pd.Series, base_date: dt.date) -> pd.Series:
+    """Minutes after midnight -> pandas Timestamps on the operating date (for charts)."""
     return pd.Timestamp(base_date) + pd.to_timedelta(series.astype(float), unit="min")

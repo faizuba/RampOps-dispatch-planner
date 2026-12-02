@@ -282,9 +282,11 @@ def solve_ortools(jobs: pd.DataFrame, cfg: Config, fleet: Fleet,
     Objective per block: drive time + late_penalty x minutes past due
     + a large penalty for any job left out. Earliest start is hard (the aircraft
     has to be on the gate); due time is soft. Each block's search starts from
-    the greedy dispatcher's plan, so OR-Tools only ever improves on it. Any job
-    a block can't fit is handed to the greedy dispatcher so nothing is
-    silently dropped."""
+    the greedy dispatcher's plan, so a block is never worse than greedy for the
+    same starting state. Trucks can finish a block in different places than
+    greedy would, so over the whole day OR-Tools usually, but not always, beats
+    greedy. Any job a block can't fit is handed to the greedy dispatcher so
+    nothing is silently dropped."""
     opt = cfg.services["optimizer"]
     time_limit_s = float(time_limit_s if time_limit_s is not None else opt["time_limit_s"])
     block_min = int(block_min or opt.get("block_min", 120))

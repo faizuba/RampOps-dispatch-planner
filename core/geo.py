@@ -69,9 +69,6 @@ class Airfield:
         self._gate_index = {g: r for g, r in zip(self.gates["gate"], self.gates.to_dict("records"))}
 
     # ---- lookups -------------------------------------------------------
-    def has(self, loc: str) -> bool:
-        return loc in self._gate_index or loc in self._node_idx
-
     def latlon(self, loc: str) -> tuple[float, float]:
         if loc in self._gate_index:
             g = self._gate_index[loc]
