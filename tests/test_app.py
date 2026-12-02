@@ -209,3 +209,15 @@ def test_suggested_roster_reports_its_gaps():
     suggest(8.5)
     assert not at.warning
     assert "covers all scheduled demand" in at.success[0].value
+
+
+def test_generated_day_settings_survive_trying_an_upload(fresh_app):
+    at = fresh_app
+    at.slider(key="n_turns").set_value(120)
+    at.number_input(key="seed").set_value(42).run()
+    at.radio(key="source").set_value("Upload CSV").run()
+    at.radio(key="source").set_value("Generated day").run()
+    assert not at.exception
+    assert at.slider(key="n_turns").value == 120
+    assert at.number_input(key="seed").value == 42
+    assert at.metric[0].value == "120"
