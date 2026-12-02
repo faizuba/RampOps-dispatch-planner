@@ -144,7 +144,7 @@ def simulate(turns: pd.DataFrame, cfg: Config, roster: pd.DataFrame, scenario: S
     # Event queue: one head-of-line flight per gate, keyed by earliest block-in.
     queues = {g: list(grp.index) for g, grp in turns.groupby("gate", sort=False)}
     heap: list[tuple[float, int, int]] = []
-    for g, q in queues.items():
+    for q in queues.values():
         i = q.pop(0)
         heapq.heappush(heap, (turns.at[i, "sta"] + delay_in[i], i, i))
     gate_free: dict[str, float] = {}

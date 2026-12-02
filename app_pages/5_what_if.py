@@ -4,8 +4,17 @@ import streamlit as st
 from core.kpis import compare, delay_causes, hourly_otp, summarize
 from core.simulation import CAUSES
 from core.timeutil import fmt_hhmm
-from ui.state import (CLOSURE_MAX, CLOSURE_MIN, CLOSURE_STARTS, baseline_scenario, config, init_what_if,
-                      max_trucks, run_sim, what_if_scenario)
+from ui.state import (
+    CLOSURE_MAX,
+    CLOSURE_MIN,
+    CLOSURE_STARTS,
+    baseline_scenario,
+    config,
+    init_what_if,
+    max_trucks,
+    run_sim,
+    what_if_scenario,
+)
 from ui.style import pal, series, tidy
 
 cfg = config()

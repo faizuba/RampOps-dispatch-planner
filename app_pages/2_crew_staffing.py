@@ -4,8 +4,16 @@ import streamlit as st
 
 from core.staffing import coverage_gaps, roster_hours, short_staffed, suggest_roster
 from core.timeutil import fmt_hhmm, parse_hhmm
-from ui.state import (config, crew_coverage, replace_roster, roster_base, roster_editor_key, set_roster,
-                      set_roster_draft, turns)
+from ui.state import (
+    config,
+    crew_coverage,
+    replace_roster,
+    roster_base,
+    roster_editor_key,
+    set_roster,
+    set_roster_draft,
+    turns,
+)
 from ui.style import diverging_scale, sequential_scale, series, tidy
 
 cfg = config()
@@ -84,7 +92,7 @@ with right:
         else:
             lines = []
             for conc, g in gaps.groupby("concourse", sort=False):
-                times = ", ".join(f"{fmt_hhmm(a)}–{fmt_hhmm(b)}" for a, b in zip(g["start"], g["end"]))
+                times = ", ".join(f"{fmt_hhmm(a)}–{fmt_hhmm(b)}" for a, b in zip(g["start"], g["end"], strict=True))
                 lines.append(f"- **{conc}**: {times} (up to {g['short_by'].max()} short)")
             st.warning("This roster doesn't cover all scheduled demand. Longer shifts or extra late shifts "
                        "may help.\n\n" + "\n".join(lines))
@@ -108,7 +116,8 @@ with charts:
         m[2].metric("Biggest shortfall", f"{int(short['short_by'].max()) if len(short) else 0} agents")
         m[3].metric("Concourses affected", short["group"].nunique() if len(short) else 0)
 
-        piv_gap = cov.pivot(index="group", columns="bin_start", values="gap").reindex(cfg.concourse_ids).dropna(how="all")
+        piv_gap = (cov.pivot(index="group", columns="bin_start", values="gap")
+                   .reindex(cfg.concourse_ids).dropna(how="all"))
         piv_d = cov.pivot(index="group", columns="bin_start", values="demand").reindex(piv_gap.index)
         piv_s = cov.pivot(index="group", columns="bin_start", values="scheduled").reindex(piv_gap.index)
         xlab = [fmt_hhmm(b) for b in piv_gap.columns]
@@ -125,7 +134,8 @@ with charts:
             colorbar=dict(title=dict(text="On shift −<br>needed"), thickness=10),
         ))
         heat.update_yaxes(autorange="reversed", title="Concourse")
-        st.plotly_chart(tidy(heat, 360, legend=False, title="Staffing gap (red = short-staffed; numbers show the shortfall)"),
+        st.plotly_chart(tidy(heat, 360, legend=False,
+                             title="Staffing gap (red = short-staffed; numbers show the shortfall)"),
                         width="stretch")
 
         conc = st.selectbox("Concourse detail", piv_gap.index.tolist())
@@ -158,7 +168,8 @@ with charts:
         ))
         heat.update_yaxes(autorange="reversed", title="Gate")
         st.plotly_chart(tidy(heat, max(300, 18 * len(piv) + 80), legend=False,
-                             title="Crew needed by gate (crew is rostered per concourse, so gaps show in Concourse view)"),
+                             title="Crew needed by gate (crew is rostered per concourse, "
+                                   "so gaps show in Concourse view)"),
                         width="stretch")
     st.divider()
 

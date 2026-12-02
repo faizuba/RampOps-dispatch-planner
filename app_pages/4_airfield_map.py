@@ -42,17 +42,20 @@ g = cfg.gates
 fig.add_trace(go.Scattermap(
     lat=g["lat"], lon=g["lon"], mode="markers", name="Gates",
     marker=dict(size=8, color=p["gate_dot"]),
-    customdata=g[["gate", "concourse", "terminal"]].assign(size=g["widebody"].map({True: "widebody", False: "narrowbody"})),
-    hovertemplate="Gate %{customdata[0]} · Concourse %{customdata[1]} (%{customdata[2]})<br>%{customdata[3]}<extra></extra>",
+    customdata=g[["gate", "concourse", "terminal"]].assign(
+        size=g["widebody"].map({True: "widebody", False: "narrowbody"})),
+    hovertemplate="Gate %{customdata[0]} · Concourse %{customdata[1]} (%{customdata[2]})"
+                  "<br>%{customdata[3]}<extra></extra>",
 ))
 # Concourse labels at the far end of each pier
-lab = pd.DataFrame([{"id": c["id"], "lat": c["end"][0], "lon": c["end"][1], "t": c["terminal"]} for c in cfg.concourses])
+lab = pd.DataFrame([{"id": c["id"], "lat": c["end"][0], "lon": c["end"][1], "t": c["terminal"]}
+                    for c in cfg.concourses])
 fig.add_trace(go.Scattermap(lat=lab["lat"], lon=lab["lon"], mode="text", text=lab["id"],
                             textfont=dict(size=16, color=p["ink"]), name="Concourses", hoverinfo="skip",
                             showlegend=False))
 
 # Depots
-for key, sym in (("fueling", "Fuel Farm"), ("catering", "Flight Kitchen")):
+for key in ("fueling", "catering"):
     node = cfg.services[key]["depot"]
     n = af.nodes[node]
     fig.add_trace(go.Scattermap(lat=[n["lat"]], lon=[n["lon"]], mode="markers+text", text=[n["name"]],
@@ -106,7 +109,8 @@ else:
     st.info("Pick a truck to draw its route.")
 
 with st.expander("Drive time between depots and concourses"):
-    locs = [cfg.services["fueling"]["depot"], cfg.services["catering"]["depot"]] + [c["gates"][0] for c in cfg.concourses]
+    locs = ([cfg.services["fueling"]["depot"], cfg.services["catering"]["depot"]]
+            + [c["gates"][0] for c in cfg.concourses])
     names = ["Fuel Farm", "Flight Kitchen"] + [f"Gate {c['gates'][0]}" for c in cfg.concourses]
     mat = pd.DataFrame(af.matrix_min(locs).round(1), index=names, columns=names)
     st.dataframe(mat, width="stretch")
