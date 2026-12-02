@@ -9,8 +9,6 @@ crew or the weather don't cooperate.
 
 Built with Python, Streamlit, Google OR-Tools and Plotly.
 
-**Live demo:** _add your Streamlit Community Cloud link here_
-
 ![Fuel & catering dispatch](docs/screenshots/dispatch.jpg)
 
 ---
@@ -37,15 +35,15 @@ Built with Python, Streamlit, Google OR-Tools and Plotly.
 ## Quick start
 
 ```bash
-git clone https://github.com/<you>/rampops.git
-cd rampops
+git clone https://github.com/faizuba/RampOps-dispatch-planner.git
+cd RampOps-dispatch-planner
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt
 streamlit run app.py
 ```
 
-Open http://localhost:8501. Run the tests with `pytest`.
+Open http://localhost:8501. Needs Python 3.11 or newer.
 
 ## How it works
 
@@ -81,7 +79,8 @@ Each late flight records the constraint that held it up.
 ## Make it your airport
 
 Everything airport-specific lives in `config/`, so you can change the operation without touching code.
-The app reloads automatically when you save a config file.
+Save a file and the running app picks it up the next time you click something or refresh; no restart
+needed. If a file has a mistake, the app says which file and setting instead of crashing.
 
 | File | What it controls |
 |---|---|
@@ -120,7 +119,7 @@ free tier feels slow. Results are cached per schedule.
 ## Project layout
 
 ```
-rampops/
+RampOps-dispatch-planner/
 ├── app.py                  # Streamlit entry point and navigation
 ├── app_pages/              # one file per page (not named pages/ so Streamlit doesn't auto-load them)
 ├── ui/
@@ -137,10 +136,22 @@ rampops/
 │   └── timeutil.py
 ├── config/                 # airport.json, aircraft.csv, services.yaml, crew_roster.csv
 ├── data/sample_flights.csv
-├── tests/                  # pytest suite, including a smoke test of every page
+├── tests/                  # pytest suite, including every page and moving between pages
+├── .github/workflows/      # runs lint and tests on every push
+├── pyproject.toml          # ruff and pytest settings
 ├── requirements.txt
-└── requirements-dev.txt
+└── requirements-dev.txt    # adds pytest and ruff
 ```
+
+## Development
+
+```bash
+ruff check .     # lint
+pytest           # about 90 tests, around 30 s
+```
+
+GitHub runs both on every push and pull request (Python 3.11 and 3.13); the badge at the top shows the
+latest result.
 
 ## Limitations
 
