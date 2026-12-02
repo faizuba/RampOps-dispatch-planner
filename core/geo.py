@@ -66,7 +66,7 @@ class Airfield:
             raise ValueError(f"road graph is not connected; check edges for: {bad}")
         self._dist, self._next = dist, nxt
         self._node_idx = idx
-        self._gate_index = {g: r for g, r in zip(self.gates["gate"], self.gates.to_dict("records"))}
+        self._gate_index = {g: r for g, r in zip(self.gates["gate"], self.gates.to_dict("records"), strict=True)}
 
     # ---- lookups -------------------------------------------------------
     def latlon(self, loc: str) -> tuple[float, float]:

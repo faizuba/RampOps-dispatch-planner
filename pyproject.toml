@@ -1,0 +1,16 @@
+# Tool settings only; RampOps runs as a Streamlit app, not an installed package.
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = [".venv"]
+
+[tool.ruff.lint]
+# pycodestyle, pyflakes, import order, bugbear, pyupgrade
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["core", "ui"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

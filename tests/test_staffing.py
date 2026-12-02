@@ -3,8 +3,15 @@ import pandas as pd
 import pytest
 
 from core.schedule import generate_schedule
-from core.staffing import (coverage, coverage_gaps, crew_tasks, minute_demand, minute_supply, roster_hours,
-                           suggest_roster)
+from core.staffing import (
+    coverage,
+    coverage_gaps,
+    crew_tasks,
+    minute_demand,
+    minute_supply,
+    roster_hours,
+    suggest_roster,
+)
 
 
 def test_two_tasks_per_turn(cfg, turns):

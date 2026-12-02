@@ -110,7 +110,7 @@ def coverage_gaps(turns: pd.DataFrame, roster: pd.DataFrame, cfg: Config) -> pd.
         short = demand[conc] - supply[conc]
         # Pad with False so each stretch has both an edge where it starts and one where it ends.
         edges = np.flatnonzero(np.diff(np.concatenate(([False], short > 0, [False])).astype(int)))
-        for start, end in zip(edges[::2].tolist(), edges[1::2].tolist()):
+        for start, end in zip(edges[::2].tolist(), edges[1::2].tolist(), strict=True):
             rows.append((conc, start, end, int(short[start:end].max())))
     return pd.DataFrame(rows, columns=["concourse", "start", "end", "short_by"])
 

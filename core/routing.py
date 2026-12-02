@@ -313,7 +313,7 @@ def solve_ortools(jobs: pd.DataFrame, cfg: Config, fleet: Fleet,
             leftovers += len(block)
             continue
         planned = set()
-        for tr, seq in zip(trucks, routes):
+        for tr, seq in zip(trucks, routes, strict=True):
             for item in seq:
                 if item is None:
                     if tr.load < fleet.capacity:
@@ -361,7 +361,7 @@ def _solve_block(block: pd.DataFrame, trucks: list[TruckState], cfg: Config, fle
 
     # Nodes: [0..V-1] truck starts, V: shared free end, then reloads, then jobs.
     locations = sorted(set(tr.loc for tr in trucks) | {fleet.depot} | set(block["gate"]))
-    loc_idx = {l: i for i, l in enumerate(locations)}
+    loc_idx = {loc: i for i, loc in enumerate(locations)}
     END = n_veh
     R0 = n_veh + 1
     J0 = R0 + n_reload

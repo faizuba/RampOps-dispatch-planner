@@ -95,7 +95,7 @@ def _concourse_quota(cfg: Config, n_turns: int) -> dict[str, int]:
     quota = np.floor(raw).astype(int)
     for i in np.argsort(-(raw - quota))[: n_turns - quota.sum()]:
         quota[i] += 1
-    return dict(zip(cfg.concourse_ids, quota.tolist()))
+    return dict(zip(cfg.concourse_ids, quota.tolist(), strict=True))
 
 
 def _flight_numbers(rng: np.random.Generator, airline: str, used: set[str]) -> tuple[str, str]:
