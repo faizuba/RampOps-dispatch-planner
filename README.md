@@ -1,5 +1,7 @@
 # RampOps
 
+[![Tests](https://github.com/faizuba/RampOps-dispatch-planner/actions/workflows/tests.yml/badge.svg)](https://github.com/faizuba/RampOps-dispatch-planner/actions/workflows/tests.yml)
+
 **Ground crew and truck dispatch planner for Chicago O'Hare (ORD).**
 Pick a day of flights and RampOps plans the ramp: how many agents each concourse needs, which fuel and
 catering truck serves which flight and in what order, and what happens to on-time pushbacks when trucks,
