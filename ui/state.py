@@ -280,6 +280,10 @@ def sidebar() -> None:
     cfg = config()
     sync_config()
     keep_what_if()
+    # The generated-day inputs are hidden while Upload CSV is picked; keep their values.
+    st.session_state.setdefault("n_turns", DEFAULT_TURNS)
+    st.session_state.setdefault("seed", DEFAULT_SEED)
+    _hold_widgets("n_turns", "seed")
     with st.sidebar:
         st.markdown(f"**{cfg.code}** · {cfg.airport['name']}")
         st.date_input("Operating day", value=dt.date.today(), key="ops_date")
@@ -303,9 +307,9 @@ def sidebar() -> None:
             else:
                 st.info("No file yet. Showing a generated day.")
         else:
-            st.slider("Turns (arrival + departure pairs)", 60, 450, DEFAULT_TURNS, step=10, key="n_turns",
+            st.slider("Turns (arrival + departure pairs)", 60, 450, step=10, key="n_turns",
                       help="Each turn is one aircraft arriving and departing from the same gate.")
-            st.number_input("Random seed", 1, 9999, DEFAULT_SEED, key="seed",
+            st.number_input("Random seed", 1, 9999, key="seed",
                             help="Change it for a different synthetic day.")
         st.divider()
         st.caption("Fleet on duty")
