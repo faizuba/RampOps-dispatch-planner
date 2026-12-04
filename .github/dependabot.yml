@@ -1,0 +1,10 @@
+# Opens a pull request when a GitHub Action this repo uses has a new
+# version. The Tests workflow runs on it before anything is merged.
+# Python packages aren't listed: requirements.txt only sets minimum
+# versions, so the weekly test run already tries the newest releases.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

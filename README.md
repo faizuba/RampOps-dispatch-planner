@@ -147,11 +147,12 @@ RampOps-dispatch-planner/
 
 ```bash
 ruff check .     # lint
-pytest           # about 90 tests, around 30 s
+pytest           # about 100 tests, around 30 s
 ```
 
-GitHub runs both on every push and pull request (Python 3.11 and 3.13); the badge at the top shows the
-latest result.
+GitHub runs both on every push and pull request (Python 3.11 and 3.13), and once a week to catch a new
+package release that breaks something. The badge at the top shows the latest result. Dependabot opens a pull
+request when a GitHub Action used by the workflow has a new version.
 
 ## Limitations
 
