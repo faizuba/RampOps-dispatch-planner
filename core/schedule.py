@@ -208,15 +208,24 @@ def load_schedule_csv(data: bytes | str, cfg: Config) -> LoadResult:
     for c in UPLOAD_OPTIONAL:
         if c not in raw.columns:
             raw[c] = None
+    # Spreadsheets leave stray spaces and lower case; codes are compared as upper case.
+    for c in UPLOAD_REQUIRED + UPLOAD_OPTIONAL:
+        raw[c] = raw[c].str.strip().replace("", None)
+        if c not in ("sta", "std"):
+            raw[c] = raw[c].str.upper()
 
     warnings: list[str] = []
     buffer = int(cfg.services["turnaround"]["gate_buffer_min"])
     book = GateBook(cfg, buffer)
     gate_lookup = cfg.gates.set_index("gate")
     rows, pending = [], []
+    first_line: dict[str, int] = {}  # flight number -> line it first appeared on
     for i, r in raw.iterrows():
         line = i + 2  # header is line 1
-        ac_type = str(r["aircraft_type"]).strip().upper()
+        if pd.isna(r["aircraft_type"]):
+            warnings.append(f"line {line}: no aircraft type, skipped")
+            continue
+        ac_type = r["aircraft_type"]
         if ac_type not in cfg.aircraft.index:
             warnings.append(f"line {line}: unknown aircraft type {ac_type!r}, skipped "
                             f"(add it to config/aircraft.csv)")
@@ -231,7 +240,16 @@ def load_schedule_csv(data: bytes | str, cfg: Config) -> LoadResult:
         if std - sta > 20 * 60:
             warnings.append(f"line {line}: ground time over 20 h, skipped")
             continue
-        airline = str(r["airline"]).strip().upper()
+        airline = r["airline"]
+        if pd.isna(airline):
+            warnings.append(f"line {line}: no airline, skipped")
+            continue
+        # A through flight can keep its number both ways, so only other lines count.
+        for no in dict.fromkeys(n for n in (r["arr_flight"], r["dep_flight"]) if pd.notna(n)):
+            if no in first_line:
+                warnings.append(f"line {line}: flight {no} is also on line {first_line[no]}; kept both")
+            else:
+                first_line[no] = line
         row = {
             "airline": airline,
             "arr_flight": r["arr_flight"] if pd.notna(r["arr_flight"]) else f"{airline}A{i + 1}",
