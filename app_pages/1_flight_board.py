@@ -14,12 +14,18 @@ day = ops_date()
 st.title("Flight board")
 st.caption(f"{cfg.code} · {day:%a %d %b %Y} · {schedule_label()}")
 
-f1, f2, f3 = st.columns([2, 2, 2])
+f0, f1, f2, f3 = st.columns(4)
+query = f0.text_input("Find", key="fb_search", placeholder="Flight, airport or gate",
+                      help="Matches part of a flight number, origin, destination or gate, e.g. UA12 or B7.")
 concs = f1.multiselect("Concourse", cfg.concourse_ids, placeholder="All concourses")
 airlines = f2.multiselect("Airline", sorted(df["airline"].unique()), placeholder="All airlines",
                           format_func=lambda a: f"{a} · {cfg.airline_name(a)}")
 cats = f3.multiselect("Aircraft size", CATEGORY_ORDER, placeholder="All sizes")
 view = df
+if query.strip():
+    text = query.strip().upper()
+    fields = view[["arr_flight", "dep_flight", "origin", "destination", "gate"]].astype(str)
+    view = view[fields.apply(lambda col: col.str.upper().str.contains(text, regex=False)).any(axis=1)]
 if concs:
     view = view[view["concourse"].isin(concs)]
 if airlines:
