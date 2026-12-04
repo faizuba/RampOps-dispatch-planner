@@ -82,3 +82,33 @@ def test_flight_board_has_two_rows_per_turn(turns):
     board = flight_board(turns)
     assert len(board) == 2 * len(turns)
     assert board["time"].is_monotonic_increasing
+
+
+def test_upload_trims_text_and_explains_blank_cells(cfg):
+    csv = (
+        "airline,aircraft_type,sta,std,arr_flight,dep_flight,origin\n"
+        " ua , b738 ,08:00,08:50, UA100 , ua101 , den \n"
+        "UA,,09:00,09:50,UA200,UA201,DEN\n"           # no aircraft type
+        "UA,B738,,09:50,UA300,UA301,DEN\n"            # no arrival time
+        ",B738,10:00,10:50,UA400,UA401,DEN\n"         # no airline
+    )
+    res = load_schedule_csv(csv, cfg)
+    row = res.turns.iloc[0]
+    assert (row["airline"], row["aircraft_type"]) == ("UA", "B738")
+    assert (row["arr_flight"], row["dep_flight"], row["origin"]) == ("UA100", "UA101", "DEN")
+    assert len(res.turns) == 1
+    assert "line 3: no aircraft type, skipped" in res.warnings
+    assert any(w.startswith("line 4:") and "missing time" in w for w in res.warnings)
+    assert "line 5: no airline, skipped" in res.warnings
+    assert not any("NAN" in w for w in res.warnings)
+
+
+def test_upload_warns_about_repeated_flight_numbers(cfg):
+    csv = (
+        "airline,aircraft_type,sta,std,arr_flight,dep_flight\n"
+        "UA,B738,08:00,08:50,UA100,UA101\n"
+        "UA,B738,12:00,12:50,UA100 ,UA401\n"
+    )
+    res = load_schedule_csv(csv, cfg)
+    assert len(res.turns) == 2  # kept: a flight number can repeat in real schedules
+    assert any("line 3" in w and "UA100" in w and "line 2" in w for w in res.warnings)
