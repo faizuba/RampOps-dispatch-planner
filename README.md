@@ -17,7 +17,7 @@ Built with Python, Streamlit, Google OR-Tools and Plotly.
 
 | Page | What you see |
 |---|---|
-| **Flight board** | The day's arrivals and departures by gate and aircraft type, movements per hour, and a gate-occupancy timeline. Uses a generated ORD day or a flight file you upload. |
+| **Flight board** | The day's arrivals and departures by gate and aircraft type, movements per hour, and a gate-occupancy timeline. Search by flight number, airport or gate. Uses a generated ORD day or a flight file you upload. |
 | **Crew staffing** | A concourse × half-hour heatmap of ramp agents needed vs. scheduled, with short-staffed slots in red. Edit the roster in place, or let an integer program (OR-Tools CP-SAT) suggest the smallest roster that covers demand. |
 | **Fuel & catering dispatch** | OR-Tools assigns trucks to flights and sequences their routes, including trips back to the fuel farm or flight kitchen to reload. Compared against a first-come-first-served dispatcher. |
 | **Airfield map** | Gates, service roads, depots and each truck's route on a map of O'Hare. |

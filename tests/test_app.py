@@ -7,6 +7,7 @@ from streamlit.testing.v1 import AppTest
 
 import ui.state
 from core.config import CONFIG_DIR
+from core.schedule import generate_schedule
 
 APP = str(Path(__file__).resolve().parent.parent / "app.py")
 PAGES = [
@@ -221,3 +222,20 @@ def test_generated_day_settings_survive_trying_an_upload(fresh_app):
     assert at.slider(key="n_turns").value == 120
     assert at.number_input(key="seed").value == 42
     assert at.metric[0].value == "120"
+
+
+def test_flight_board_finds_a_flight(fresh_app, cfg):
+    at = fresh_app
+    open_page(at, "app_pages/1_flight_board.py")
+    turns = generate_schedule(cfg, 60, 7)  # the day fresh_app shows
+    flight = turns["dep_flight"].iloc[0]
+    fields = turns[["arr_flight", "dep_flight", "origin", "destination", "gate"]]
+    expected = int(fields.apply(lambda col: col.str.contains(flight)).any(axis=1).sum())
+
+    at.text_input(key="fb_search").set_value(f" {flight.lower()} ").run()
+    assert not at.exception
+    assert at.metric[0].value == str(expected)
+    assert flight in at.dataframe[0].value["flight"].tolist()
+
+    at.text_input(key="fb_search").set_value("ZZ999").run()
+    assert "No flights match" in at.info[0].value
