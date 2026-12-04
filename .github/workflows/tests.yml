@@ -4,6 +4,11 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+  # requirements.txt sets minimum versions only, so a fresh install picks up
+  # each new Streamlit, pandas or OR-Tools release. Run weekly to catch one
+  # that breaks the app even when nobody has pushed.
+  schedule:
+    - cron: "0 13 * * 1"   # Mondays 13:00 UTC
 
 permissions:
   contents: read
