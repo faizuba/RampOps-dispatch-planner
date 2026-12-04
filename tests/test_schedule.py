@@ -1,7 +1,14 @@
 import pandas as pd
 import pytest
 
-from core.schedule import TURN_COLUMNS, flight_board, generate_schedule, load_schedule_csv, template_csv
+from core.schedule import (
+    TURN_COLUMNS,
+    flight_board,
+    generate_schedule,
+    load_schedule_csv,
+    movements_per_hour,
+    template_csv,
+)
 
 
 def test_generates_requested_turns(cfg, turns):
@@ -112,3 +119,23 @@ def test_upload_warns_about_repeated_flight_numbers(cfg):
     res = load_schedule_csv(csv, cfg)
     assert len(res.turns) == 2  # kept: a flight number can repeat in real schedules
     assert any("line 3" in w and "UA100" in w and "line 2" in w for w in res.warnings)
+
+
+def test_movements_per_hour_counts_every_flight(cfg, turns):
+    hourly = movements_per_hour(turns)
+    assert hourly["arrivals"].sum() == len(turns)
+    assert hourly["departures"].sum() == len(turns)
+    assert hourly["hour"].tolist() == list(range(hourly["hour"].min(), hourly["hour"].max() + 1))
+
+
+def test_movements_per_hour_keeps_night_flights(cfg):
+    csv = (
+        "airline,aircraft_type,sta,std\n"
+        "UA,B738,01:10,02:30\n"      # before the usual 04:00 start
+        "UA,B738,23:30,01:15\n"      # departs after midnight (hour 25)
+    )
+    hourly = movements_per_hour(load_schedule_csv(csv, cfg).turns).set_index("hour")
+    assert hourly.loc[1, "arrivals"] == 1
+    assert hourly.loc[2, "departures"] == 1
+    assert hourly.loc[25, "departures"] == 1
+    assert hourly.loc[12].tolist() == [0, 0]  # quiet hours in between are still shown

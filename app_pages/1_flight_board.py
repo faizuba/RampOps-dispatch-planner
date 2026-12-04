@@ -2,7 +2,7 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-from core.schedule import flight_board
+from core.schedule import flight_board, movements_per_hour
 from core.timeutil import fmt_hhmm, to_timestamps
 from ui.state import config, ops_date, schedule_label, turns
 from ui.style import CATEGORY_ORDER, category_colors, pal, series, tidy
@@ -38,14 +38,12 @@ m[2].metric("Gates used", view["gate"].nunique())
 m[3].metric("Median ground time", f"{int((view['std'] - view['sta']).median())} min")
 
 # ---- Movements per hour -------------------------------------------------
-hours = range(4, 25)
-arr = view.groupby(view["sta"] // 60).size().reindex(hours, fill_value=0)
-dep = view.groupby(view["std"] // 60).size().reindex(hours, fill_value=0)
-labels = [fmt_hhmm(h * 60) for h in hours]
+hourly = movements_per_hour(view)
+labels = [fmt_hhmm(h * 60) for h in hourly["hour"]]
 fig = go.Figure()
-fig.add_bar(x=labels, y=arr.values, name="Arrivals", marker_color=series(0),
+fig.add_bar(x=labels, y=hourly["arrivals"], name="Arrivals", marker_color=series(0),
             hovertemplate="%{x} · %{y} arrivals<extra></extra>")
-fig.add_bar(x=labels, y=dep.values, name="Departures", marker_color=series(1),
+fig.add_bar(x=labels, y=hourly["departures"], name="Departures", marker_color=series(1),
             hovertemplate="%{x} · %{y} departures<extra></extra>")
 fig.update_layout(barmode="group", bargroupgap=0.08, yaxis_title="Flights", xaxis_title="Hour starting")
 st.plotly_chart(tidy(fig, 320, title="Movements per hour"), width="stretch")

@@ -303,3 +303,21 @@ def flight_board(turns: pd.DataFrame) -> pd.DataFrame:
     board = pd.concat([arr, dep], ignore_index=True).sort_values(["time", "gate"])
     return board[["time", "kind", "flight", "airline", "station", "aircraft_type",
                   "category", "concourse", "gate", "turn_id"]].reset_index(drop=True)
+
+
+def movements_per_hour(turns: pd.DataFrame, first_hour: int = 4, last_hour: int = 24) -> pd.DataFrame:
+    """Arrivals and departures by clock hour: hour, arrivals, departures.
+
+    Covers first_hour to last_hour, stretched to take in any flight outside
+    them (an uploaded 01:00 arrival, or a departure after midnight as hour 25)."""
+    arr = (turns["sta"] // 60).astype(int)
+    dep = (turns["std"] // 60).astype(int)
+    if len(turns):
+        first_hour = min(first_hour, int(arr.min()))
+        last_hour = max(last_hour, int(dep.max()))
+    hours = range(first_hour, last_hour + 1)
+    return pd.DataFrame({
+        "hour": list(hours),
+        "arrivals": arr.value_counts().reindex(hours, fill_value=0).to_numpy(),
+        "departures": dep.value_counts().reindex(hours, fill_value=0).to_numpy(),
+    })
