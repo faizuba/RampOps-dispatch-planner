@@ -121,6 +121,40 @@ def test_upload_warns_about_repeated_flight_numbers(cfg):
     assert any("line 3" in w and "UA100" in w and "line 2" in w for w in res.warnings)
 
 
+def test_upload_reads_12_hour_times(cfg):
+    # Times as Excel often saves them.
+    csv = (
+        "airline,aircraft_type,sta,std,arr_flight\n"
+        "UA,B738,8:00 AM,8:50 AM,UA100\n"
+        "UA,B738,12:10 PM,1:05 PM,UA200\n"
+        "UA,B738,11:30 PM,12:20 AM,UA300\n"   # departs after midnight
+        "UA,B738,9:15,10:05,UA400\n"          # 24-hour rows can sit in the same file
+    )
+    res = load_schedule_csv(csv, cfg)
+    times = res.turns.set_index("arr_flight")[["sta", "std"]].apply(tuple, axis=1).to_dict()
+    assert times == {
+        "UA100": (8 * 60, 8 * 60 + 50),
+        "UA200": (12 * 60 + 10, 13 * 60 + 5),
+        "UA300": (23 * 60 + 30, 24 * 60 + 20),
+        "UA400": (9 * 60 + 15, 10 * 60 + 5),
+    }
+    assert res.warnings == []
+
+
+def test_upload_explains_unreadable_times(cfg):
+    csv = (
+        "airline,aircraft_type,sta,std\n"
+        "UA,B738,08:00,08:50\n"
+        "UA,B738,8:6o,09:50\n"
+        "UA,B738,13:00 PM,14:00\n"
+    )
+    res = load_schedule_csv(csv, cfg)
+    assert len(res.turns) == 1
+    assert "line 3: can't read time '8:6o'; use HH:MM, skipped" in res.warnings
+    assert any(w.startswith("line 4:") and "hour must be 1 to 12" in w for w in res.warnings)
+    assert not any("invalid literal" in w for w in res.warnings)
+
+
 def test_movements_per_hour_counts_every_flight(cfg, turns):
     hourly = movements_per_hour(turns)
     assert hourly["arrivals"].sum() == len(turns)
