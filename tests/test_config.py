@@ -3,7 +3,7 @@ import json
 import pytest
 
 from core.config import CONFIG_DIR, load_config
-from core.timeutil import fmt_hhmm, parse_hhmm
+from core.timeutil import fmt_hhmm, parse_flight_time, parse_hhmm
 
 
 def test_loads_ord(cfg):
@@ -58,6 +58,35 @@ def test_parse_hhmm(text, minutes):
 def test_fmt_hhmm_rolls_past_midnight():
     assert fmt_hhmm(330) == "05:30"
     assert fmt_hhmm(1470) == "00:30+1"
+
+
+@pytest.mark.parametrize("text", ["8:6o", "ab:30", "8:65", "-1:00", "08", "", "8:05 PM"])
+def test_parse_hhmm_explains_bad_times(text):
+    # Always our message, never Python's "invalid literal for int()". 12-hour times stay
+    # rejected here: config and the roster editor use 24:30 for half past midnight.
+    with pytest.raises(ValueError, match=r"can't read time .*; use HH:MM"):
+        parse_hhmm(text)
+
+
+@pytest.mark.parametrize("text,minutes", [
+    ("8:05 PM", 20 * 60 + 5), ("8:05 AM", 8 * 60 + 5), ("8:05:00 pm", 20 * 60 + 5), ("8:05PM", 20 * 60 + 5),
+    ("12:30 AM", 30), ("12:15 PM", 12 * 60 + 15), ("11:59 p.m.", 23 * 60 + 59), ("8 PM", 20 * 60),
+    ("11/24/2026 1:05 PM", 13 * 60 + 5),
+    ("8:05\u202fPM", 20 * 60 + 5),  # narrow no-break space, which newer macOS and Excel versions write
+    ("20:05", 20 * 60 + 5), ("24:30", 1470),  # 24-hour times still work
+])
+def test_parse_flight_time_reads_12_hour_clocks(text, minutes):
+    assert parse_flight_time(text) == minutes
+
+
+@pytest.mark.parametrize("text,message", [
+    ("13:00 PM", "hour must be 1 to 12"), ("0:30 AM", "hour must be 1 to 12"),
+    ("PM", "use HH:MM"), ("8:6o PM", "use HH:MM"), ("8:6o", "use HH:MM"),
+])
+def test_parse_flight_time_explains_bad_times(text, message):
+    with pytest.raises(ValueError, match=message) as err:
+        parse_flight_time(text)
+    assert repr(text) in str(err.value)  # names the value the user typed
 
 
 @pytest.fixture
