@@ -94,10 +94,12 @@ concourse to pin individual gates. ORD coordinates in this repo are approximate 
 
 ## Uploading real flights
 
-Choose **Upload CSV** in the sidebar. Required columns: `airline`, `aircraft_type`, `sta`, `std` (HH:MM,
-local). Optional: `arr_flight`, `dep_flight`, `origin`, `destination`, `gate`, `concourse`. Flights
-without a gate are assigned one on a concourse their airline uses. A departure earlier than its arrival is
-read as after midnight. See `data/sample_flights.csv`, or download the template from the sidebar.
+Choose **Upload CSV** in the sidebar. Required columns: `airline`, `aircraft_type`, `sta`, `std` (local
+time as `HH:MM`, or 12-hour like `8:05 PM` the way Excel often saves it). Optional: `arr_flight`,
+`dep_flight`, `origin`, `destination`, `gate`, `concourse`. Flights without a gate are assigned one on a
+concourse their airline uses. A departure earlier than its arrival is read as after midnight; a row that
+still departs before it arrives (say `sta` 25:00, `std` 00:30) is skipped with a warning. See
+`data/sample_flights.csv`, or download the template from the sidebar.
 
 ## Power BI / Excel export
 
