@@ -290,7 +290,7 @@ def sidebar() -> None:
         st.radio("Flight data", ["Generated day", "Upload CSV"], key="source", horizontal=True)
         if st.session_state.get("source") == "Upload CSV":
             st.file_uploader("Flight file (CSV)", type=["csv"], key="upload",
-                             help="Columns: airline, aircraft_type, sta, std (HH:MM). Optional: "
+                             help="Columns: airline, aircraft_type, sta, std (HH:MM or 8:05 PM). Optional: "
                                   "arr_flight, dep_flight, origin, destination, gate, concourse.")
             st.download_button("Download template CSV", template_csv(cfg), "rampops_flights_template.csv",
                                "text/csv", width="stretch")

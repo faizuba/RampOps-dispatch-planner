@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 from .config import Config
-from .timeutil import parse_hhmm
+from .timeutil import parse_flight_time
 
 TURN_COLUMNS = [
     "turn_id", "airline", "arr_flight", "dep_flight", "origin", "destination",
@@ -197,8 +197,8 @@ def template_csv(cfg: Config, n: int = 12, seed: int = 3) -> str:
 
 def load_schedule_csv(data: bytes | str, cfg: Config) -> LoadResult:
     """Read an uploaded flight file. Required columns: airline, aircraft_type,
-    sta, std (HH:MM). Optional: arr_flight, dep_flight, origin, destination,
-    gate, concourse. Flights without a gate get one assigned."""
+    sta, std (HH:MM, or 12-hour like 8:05 PM). Optional: arr_flight, dep_flight,
+    origin, destination, gate, concourse. Flights without a gate get one assigned."""
     text = data.decode("utf-8-sig") if isinstance(data, bytes) else data
     raw = pd.read_csv(io.StringIO(text), dtype=str)
     raw.columns = [c.strip().lower() for c in raw.columns]
@@ -231,12 +231,15 @@ def load_schedule_csv(data: bytes | str, cfg: Config) -> LoadResult:
                             f"(add it to config/aircraft.csv)")
             continue
         try:
-            sta, std = parse_hhmm(r["sta"]), parse_hhmm(r["std"])
+            sta, std = parse_flight_time(r["sta"]), parse_flight_time(r["std"])
         except ValueError as exc:
             warnings.append(f"line {line}: {exc}, skipped")
             continue
         if std <= sta:
             std += 1440  # departs after midnight
+        if std <= sta:  # still not after the arrival, e.g. sta 25:00 and std 00:30
+            warnings.append(f"line {line}: departs ({r['std']}) before it arrives ({r['sta']}), skipped")
+            continue
         if std - sta > 20 * 60:
             warnings.append(f"line {line}: ground time over 20 h, skipped")
             continue
