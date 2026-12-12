@@ -155,6 +155,16 @@ def test_upload_explains_unreadable_times(cfg):
     assert not any("invalid literal" in w for w in res.warnings)
 
 
+@pytest.mark.parametrize("sta,std", [("25:00", "00:30"), ("99:00", "10:00")])
+def test_upload_skips_flights_that_depart_before_they_arrive(cfg, sta, std):
+    # Adding a day to the STD isn't enough when the STA is itself after midnight (or a typo).
+    csv = f"airline,aircraft_type,sta,std\nUA,B738,08:00,08:50\nUA,B738,{sta},{std}\n"
+    res = load_schedule_csv(csv, cfg)
+    assert len(res.turns) == 1
+    assert (res.turns["std"] > res.turns["sta"]).all()
+    assert f"line 3: departs ({std}) before it arrives ({sta}), skipped" in res.warnings
+
+
 def test_movements_per_hour_counts_every_flight(cfg, turns):
     hourly = movements_per_hour(turns)
     assert hourly["arrivals"].sum() == len(turns)

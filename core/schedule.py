@@ -237,6 +237,9 @@ def load_schedule_csv(data: bytes | str, cfg: Config) -> LoadResult:
             continue
         if std <= sta:
             std += 1440  # departs after midnight
+        if std <= sta:  # still not after the arrival, e.g. sta 25:00 and std 00:30
+            warnings.append(f"line {line}: departs ({r['std']}) before it arrives ({r['sta']}), skipped")
+            continue
         if std - sta > 20 * 60:
             warnings.append(f"line {line}: ground time over 20 h, skipped")
             continue
