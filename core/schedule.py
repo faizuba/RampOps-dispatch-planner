@@ -264,7 +264,16 @@ def load_schedule_csv(data: bytes | str, cfg: Config) -> LoadResult:
             "sta": sta, "std": std,
         }
         gate = str(r["gate"]).strip().upper() if pd.notna(r["gate"]) and str(r["gate"]).strip() else None
-        if gate and gate in gate_lookup.index:
+        if (gate and gate in gate_lookup.index and row["category"] == "widebody"
+                and not gate_lookup.loc[gate, "widebody"]):
+            # A widebody doesn't fit a narrowbody gate. Generated days never do this,
+            # so reassign it like a flight without a gate, starting with the same concourse.
+            warnings.append(f"line {line}: gate {gate} can't take a widebody ({ac_type}), "
+                            f"assigning a widebody gate")
+            same = gate_lookup.loc[gate, "concourse"]
+            row["_concourses"] = list(dict.fromkeys([same, *concourses_for_airline(cfg, airline)]))
+            pending.append(row)
+        elif gate and gate in gate_lookup.index:
             row["gate"] = gate
             row["concourse"] = gate_lookup.loc[gate, "concourse"]
             if not book.is_free(gate, sta, std):

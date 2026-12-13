@@ -3,6 +3,7 @@ import pytest
 
 from core.schedule import (
     TURN_COLUMNS,
+    concourses_for_airline,
     flight_board,
     generate_schedule,
     load_schedule_csv,
@@ -163,6 +164,28 @@ def test_upload_skips_flights_that_depart_before_they_arrive(cfg, sta, std):
     assert len(res.turns) == 1
     assert (res.turns["std"] > res.turns["sta"]).all()
     assert f"line 3: departs ({std}) before it arrives ({sta}), skipped" in res.warnings
+
+
+def test_upload_moves_widebodies_off_narrowbody_gates(cfg):
+    # Generated days only park widebodies at widebody gates; an uploaded file must too.
+    csv = (
+        "airline,aircraft_type,sta,std,gate,arr_flight\n"
+        "UA,B77W,08:00,10:30,C3,UA1\n"    # narrowbody gate; concourse C has widebody gates
+        "AA,B789,09:00,11:30,H3,AA1\n"    # narrowbody gate; H has none, so another AA concourse
+        "UA,B789,12:00,14:00,C17,UA2\n"   # widebody at a widebody gate: kept
+        "UA,B738,12:00,13:00,C16,UA3\n"   # narrowbody at a widebody gate: allowed, kept
+    )
+    res = load_schedule_csv(csv, cfg)
+    gates = res.turns.set_index("arr_flight")[["gate", "concourse"]].apply(tuple, axis=1).to_dict()
+    wide_gates = set(cfg.gates.loc[cfg.gates["widebody"], "gate"])
+    assert gates["UA1"][1] == "C" and gates["UA1"][0] in wide_gates
+    assert gates["AA1"][0] in wide_gates and gates["AA1"][1] in concourses_for_airline(cfg, "AA")
+    assert gates["UA2"] == ("C17", "C")
+    assert gates["UA3"] == ("C16", "C")
+    assert res.warnings == [
+        "line 2: gate C3 can't take a widebody (B77W), assigning a widebody gate",
+        "line 3: gate H3 can't take a widebody (B789), assigning a widebody gate",
+    ]
 
 
 def test_movements_per_hour_counts_every_flight(cfg, turns):

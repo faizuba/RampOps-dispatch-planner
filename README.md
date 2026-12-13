@@ -97,7 +97,7 @@ concourse to pin individual gates. ORD coordinates in this repo are approximate 
 Choose **Upload CSV** in the sidebar. Required columns: `airline`, `aircraft_type`, `sta`, `std` (local
 time as `HH:MM`, or 12-hour like `8:05 PM` the way Excel often saves it). Optional: `arr_flight`,
 `dep_flight`, `origin`, `destination`, `gate`, `concourse`. Flights without a gate are assigned one on a
-concourse their airline uses. A departure earlier than its arrival is read as after midnight; a row that
+concourse their airline uses, and so is a widebody given a narrowbody gate (with a warning). A departure earlier than its arrival is read as after midnight; a row that
 still departs before it arrives (say `sta` 25:00, `std` 00:30) is skipped with a warning. See
 `data/sample_flights.csv`, or download the template from the sidebar.
 
