@@ -107,6 +107,8 @@ def replace_in(path, old, new):
     ("services.yaml", "reload_min: 20", "reload_mn: 20", r"services\.yaml: fueling\.reload_min is missing"),
     ("services.yaml", "fleet_size: 12", "fleet_size: twelve", r"fueling\.fleet_size must be a number"),
     ("services.yaml", "fleet_size: 12", "fleet_size: 0", r"fueling\.fleet_size must be at least 1"),
+    ("services.yaml", "overtime_callin_min: 120", "", r"ramp_crew\.overtime_callin_min is missing"),
+    ("services.yaml", "overtime_callin_min: 120", "overtime_callin_min: -5", r"overtime_callin_min must be at least 0"),
     ("services.yaml", "time_limit_s: 8", "time_limit_s: 0", r"optimizer\.time_limit_s must be at least 1"),
     ("services.yaml", 'chart_start: "05:00"', 'chart_start: "5am"', r"day\.chart_start .*HH:MM"),
     ("services.yaml", 'shift: ["04:30", "24:30"]', 'shift: ["04:30"]', r"fueling\.shift must be \[start, end\]"),

@@ -15,6 +15,7 @@ turnaround:
 ramp_crew:
   arrival_lead_min: 5       # crew at the gate before block-in
   pushback_min: 5           # crew stays to push back and clear the aircraft
+  overtime_callin_min: 120  # what-if: time for an overtime crew to arrive when no rostered crew is free
   # Work durations come from aircraft.csv (bag_unload_min, bag_load_min) and
   # crew size from aircraft.csv (ramp_crew).
 
