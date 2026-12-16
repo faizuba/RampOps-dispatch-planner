@@ -74,7 +74,9 @@ default 300-turn day it serves every job on time with about 20% less driving tha
 through an event queue. Block-in waits for the gate, a marshalling crew and any lightning closure; trucks
 are dispatched first come, first served; pushback is the latest of STD, minimum turn time, fueling,
 catering and crew. A late pushback holds the gate for the next arrival, so delays spread through the day.
-Each late flight records the constraint that held it up.
+If a concourse has no rostered crew free, an overtime crew is called in and takes `overtime_callin_min`
+(2 hours by default, in `services.yaml`) to arrive, so running short always costs time. Each late flight
+records the constraint that held it up.
 
 ## Make it your airport
 
@@ -86,7 +88,7 @@ needed. If a file has a mistake, the app says which file and setting instead of 
 |---|---|
 | `config/airport.json` | Concourses (gates, widebody gates, operators and fleet mix), service-road nodes and edges, depot locations, ramp speed, traffic profile by hour |
 | `config/aircraft.csv` | Per aircraft type: seats, fuel uplift, hydrant or truck, catering load, crew size, minimum turn, service and bag-handling times |
-| `config/services.yaml` | Truck fleet sizes and capacities, reload times, service windows, on-time threshold, optimizer settings, delay levels, lightning defaults |
+| `config/services.yaml` | Truck fleet sizes and capacities, reload times, service windows, overtime call-in time, on-time threshold, optimizer settings, delay levels, lightning defaults |
 | `config/crew_roster.csv` | Shifts per concourse: start, end, headcount |
 
 Gate coordinates are spread evenly along each concourse's `start`→`end` line; add a `gate_coords` map to a
