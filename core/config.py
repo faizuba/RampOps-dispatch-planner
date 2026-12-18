@@ -21,6 +21,15 @@ AIRCRAFT_COLUMNS = [
     "catering_units", "ramp_crew", "min_turn_min", "fuel_min", "catering_min",
     "bag_unload_min", "bag_load_min",
 ]
+AIRCRAFT_CATEGORIES = ("regional", "narrowbody", "widebody")
+# aircraft.csv number columns and their smallest allowed value. Crew, seats and
+# minutes are whole numbers (the code counts them with int()); fuel and catering
+# amounts may have decimals.
+AIRCRAFT_WHOLE_NUMBERS = {
+    "seats": 1, "ramp_crew": 1, "min_turn_min": 1, "fuel_min": 0, "catering_min": 0,
+    "bag_unload_min": 0, "bag_load_min": 0,
+}
+AIRCRAFT_AMOUNTS = {"fuel_uplift_gal": 0, "catering_units": 0}
 ROSTER_COLUMNS = ["concourse", "shift", "start", "end", "headcount"]
 SERVICES = ("fueling", "catering")
 
@@ -176,6 +185,24 @@ def load_aircraft(path: Path) -> pd.DataFrame:
         raise ConfigError(f"{path.name}: fuel_source must be truck or hydrant, got {bad}")
     if df["type"].duplicated().any():
         raise ConfigError(f"{path.name}: duplicate aircraft types")
+    # A typo here doesn't crash anything: 'Widebody' would quietly park a 787 at a
+    # narrowbody gate. So spell out the allowed values.
+    df["category"] = df["category"].fillna("").astype(str).str.strip().str.lower()
+    for line, (ac_type, category) in enumerate(zip(df["type"], df["category"], strict=True), start=2):
+        if category not in AIRCRAFT_CATEGORIES:
+            raise ConfigError(f"{path.name} line {line} ({ac_type}): category must be one of "
+                              f"{', '.join(AIRCRAFT_CATEGORIES)}, got {category!r}")
+    for col, smallest in {**AIRCRAFT_WHOLE_NUMBERS, **AIRCRAFT_AMOUNTS}.items():
+        whole = col in AIRCRAFT_WHOLE_NUMBERS
+        numbers = pd.to_numeric(df[col], errors="coerce")
+        for line, (ac_type, raw, number) in enumerate(zip(df["type"], df[col], numbers, strict=True), start=2):
+            shown = "" if pd.isna(raw) else str(raw).strip()
+            where = f"{path.name} line {line} ({ac_type}): {col}"
+            if pd.isna(number) or (whole and number % 1 != 0):
+                raise ConfigError(f"{where} must be {'a whole number' if whole else 'a number'}, got {shown!r}")
+            if number < smallest:
+                raise ConfigError(f"{where} must be at least {smallest}, got {shown}")
+        df[col] = numbers.astype(int) if whole else numbers
     return df.set_index("type", drop=False)
 
 
@@ -218,6 +245,17 @@ def validate(airport: dict, aircraft: pd.DataFrame, services: dict) -> None:
         depot = services[svc]["depot"]
         if depot not in nodes:
             raise ConfigError(f"services.yaml {svc}.depot {depot} isn't a road node")
+    # Each job is one truck visit, so an aircraft can't need more than one truck load.
+    # Hydrant-fueled types don't use a fuel truck, so their uplift can be anything.
+    loads = [("fueling", aircraft[aircraft["fuel_source"] == "truck"], "fuel_uplift_gal"),
+             ("catering", aircraft, "catering_units")]
+    for svc, types, col in loads:
+        capacity = services[svc]["capacity"]
+        for ac_type, need in types[col].items():
+            if need > capacity:
+                raise ConfigError(
+                    f"aircraft.csv: {ac_type} {col} is {need:g}, more than one "
+                    f"{services[svc]['vehicle_name'].lower()} holds (services.yaml {svc}.capacity: {capacity:g})")
 
 
 def load_config(config_dir: Path | str = CONFIG_DIR) -> Config:
