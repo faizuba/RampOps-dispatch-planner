@@ -3,6 +3,7 @@ import json
 import pytest
 
 from core.config import CONFIG_DIR, load_config
+from core.schedule import generate_schedule
 from core.timeutil import fmt_hhmm, parse_flight_time, parse_hhmm
 
 
@@ -130,3 +131,60 @@ def test_missing_config_file_is_named(config_copy):
     (config_copy / "aircraft.csv").unlink()
     with pytest.raises(ValueError, match="aircraft.csv is missing"):
         load_config(config_copy)
+
+
+A220 = "A220,Airbus A220-300,narrowbody,130,2400,truck,3,4,40,15,12,12,20"
+A320 = "A320,Airbus A320,narrowbody,150,3200,truck,4,4,45,18,15,15,22"
+B789 = "B789,Boeing 787-9,widebody,257,15000,hydrant,14,7,90,35,35,30,45"
+
+
+@pytest.mark.parametrize("name,old,new,message", [
+    # Blank and text numbers used to load fine and crash a page later.
+    ("aircraft.csv", A220, A220.replace("truck,3,4,", "truck,3,,"),
+     r"aircraft\.csv line 5 \(A220\): ramp_crew must be a whole number, got ''"),
+    ("aircraft.csv", A220, A220.replace(",40,", ",40 min,"),
+     r"aircraft\.csv line 5 \(A220\): min_turn_min must be a whole number, got '40 min'"),
+    ("aircraft.csv", A320, A320.replace("truck,4,4,", "truck,4,4.5,"),
+     r"line 7 \(A320\): ramp_crew must be a whole number, got '4\.5'"),
+    ("aircraft.csv", A320, A320.replace("truck,4,4,", "truck,4,0,"), r"line 7 \(A320\): ramp_crew must be at least 1"),
+    ("aircraft.csv", A320, A320.replace(",45,18,", ",45,-3,"), r"line 7 \(A320\): fuel_min must be at least 0, got -3"),
+    ("aircraft.csv", A320, A320.replace(",3200,", ",lots,"),
+     r"line 7 \(A320\): fuel_uplift_gal must be a number, got 'lots'"),
+    # A category typo used to be silent: the 787 was parked at narrowbody gates.
+    ("aircraft.csv", B789, B789.replace("widebody", "wide body"),
+     r"line 15 \(B789\): category must be one of regional, narrowbody, widebody, got 'wide body'"),
+    ("aircraft.csv", B789, B789.replace("widebody", ""), r"line 15 \(B789\): category must be one of .*got ''"),
+    # One truck visit per job, so no aircraft may need more than one truck load.
+    ("aircraft.csv", "B752,Boeing 757-200,narrowbody,176,4500,", "B752,Boeing 757-200,narrowbody,176,12000,",
+     r"aircraft\.csv: B752 fuel_uplift_gal is 12000, more than one fuel truck holds "
+     r"\(services\.yaml fueling\.capacity: 10000\)"),
+    ("aircraft.csv", "350,22000,hydrant,18,", "350,22000,hydrant,20,",
+     r"aircraft\.csv: B77W catering_units is 20, more than one catering truck holds "
+     r"\(services\.yaml catering\.capacity: 18\)"),
+    ("services.yaml", "capacity: 10000", "capacity: 4000",
+     r"B752 fuel_uplift_gal is 4500, more than one fuel truck holds"),
+])
+def test_aircraft_mistakes_name_the_line_type_and_column(config_copy, name, old, new, message):
+    replace_in(config_copy / name, old, new)
+    with pytest.raises(ValueError, match=message):
+        load_config(config_copy)
+
+
+def test_aircraft_category_ignores_case_and_spaces(config_copy):
+    replace_in(config_copy / "aircraft.csv", B789, B789.replace("widebody", " Widebody "))
+    cfg = load_config(config_copy)
+    assert cfg.aircraft.loc["B789", "category"] == "widebody"
+    turns = generate_schedule(cfg, n_turns=300, seed=7)
+    gates = turns[turns["aircraft_type"] == "B789"].merge(cfg.gates, on="gate")
+    assert len(gates) and gates["widebody"].all()  # before the fix: none of them
+
+
+def test_shipped_aircraft_numbers_are_numbers(cfg):
+    # Hydrant types don't use a truck, so their uplift can exceed a truck load.
+    assert cfg.aircraft.loc["B77W", "fuel_uplift_gal"] > cfg.services["fueling"]["capacity"]
+    assert cfg.aircraft["ramp_crew"].dtype.kind == "i"
+
+
+def test_fuel_and_catering_amounts_may_have_decimals(config_copy):
+    replace_in(config_copy / "aircraft.csv", A320, A320.replace(",3200,", ",3200.5,"))
+    assert load_config(config_copy).aircraft.loc["A320", "fuel_uplift_gal"] == 3200.5
