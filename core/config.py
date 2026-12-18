@@ -43,7 +43,7 @@ _TRUCK_SETTINGS = {
 SERVICE_SETTINGS = {
     "day": {"end": CLOCK, "chart_start": CLOCK, "chart_end": CLOCK},
     "turnaround": {"gate_buffer_min": 0, "on_time_threshold_min": 0, "d15_threshold_min": 0},
-    "ramp_crew": {"arrival_lead_min": 0, "pushback_min": 0},
+    "ramp_crew": {"arrival_lead_min": 0, "pushback_min": 0, "overtime_callin_min": 0},
     "fueling": _TRUCK_SETTINGS,
     "catering": _TRUCK_SETTINGS,
     "optimizer": {"time_limit_s": 1, "late_penalty_per_min": 0, "max_late_min": 0, "drop_penalty": 0},

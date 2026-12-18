@@ -44,7 +44,8 @@ m[0].metric("Crew hours on shift", f"{k['crew_scheduled_h']:,.0f} h")
 m[1].metric("Crew idle time", f"{k['crew_idle_h']:,.0f} h")
 m[2].metric("Crew utilization", f"{k['crew_util_pct']:.0f}%")
 m[3].metric("Overtime (no crew free)", f"{k['crew_overtime_h']:,.1f} h",
-            help="Work that had to start with no free agent within 6 hours, counted as overtime")
+            help="Work done by called-in crews because no rostered crew was free within "
+                 f"{cfg.services['ramp_crew']['overtime_callin_min']:.0f} minutes")
 
 c1, c2 = st.columns(2)
 bc = by_concourse(sim)

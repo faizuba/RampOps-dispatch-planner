@@ -9,7 +9,8 @@ block-in time). For each turn:
   3. Fuel and catering trucks are dispatched first come, first served.
      Widebodies on hydrant fuel don't need a truck.
   4. Ramp crew is booked for the departure (bag loading + pushback) from that
-     concourse's on-duty pool.
+     concourse's on-duty pool. If nobody there is free in time, an overtime crew
+     is called in, which takes `overtime_callin_min` to arrive.
   5. Pushback = the latest of STD, minimum turn time, fueling done, catering
      done and crew ready, and never inside a lightning closure. A late pushback
      holds the gate, which can delay the next arrival there.
@@ -30,8 +31,6 @@ from .routing import JOB_COLUMNS, DispatchResult, GreedyDispatcher, avoid_closur
 from .schedule import generate_schedule
 from .staffing import HORIZON_MIN, minute_supply
 from .timeutil import parse_hhmm
-
-CREW_SEARCH_MIN = 360
 
 CAUSE_ON_TIME = "On time"
 CAUSE_INBOUND = "Late inbound"
@@ -79,31 +78,38 @@ class SimResult:
 class CrewPool:
     """Minute-by-minute crew on duty vs. working, per concourse."""
 
-    def __init__(self, supply: dict[str, np.ndarray], closures):
+    def __init__(self, supply: dict[str, np.ndarray], closures, callin_min: int):
+        self.callin_min = callin_min
+        self.closures = list(closures)
         self.supply = {k: v.astype(int).copy() for k, v in supply.items()}
-        for a, b in closures:  # nobody works the ramp during lightning
+        for a, b in self.closures:  # nobody works the ramp during lightning
             for arr in self.supply.values():
                 arr[max(0, a):min(HORIZON_MIN, b)] = 0
-        self.used = {k: np.zeros(HORIZON_MIN, dtype=int) for k in self.supply}
+        self.used = {k: np.zeros(HORIZON_MIN, dtype=int) for k in self.supply}      # rostered crew
+        self.overtime = {k: np.zeros(HORIZON_MIN, dtype=int) for k in self.supply}  # called-in crew
+        self.overtime_min = dict.fromkeys(self.supply, 0)  # agent-minutes, including past the horizon
 
     def book(self, conc: str, earliest: float, duration: int, crew: int) -> tuple[int, bool]:
         """Book `crew` agents for `duration` minutes at the first time >= earliest
-        they're all free. Returns (start, found). If no slot opens within
-        CREW_SEARCH_MIN, the task runs at `earliest` on overtime (found=False)."""
-        start = int(np.ceil(earliest))
-        start = min(max(start, 0), HORIZON_MIN - duration - 1)
+        they're all free. Returns (start, found).
+
+        An overtime crew, called in at `earliest`, takes `callin_min` to arrive. It does
+        the task if no rostered crew is free by then (found=False). Those are extra
+        people, so they don't use up the concourse's roster."""
+        start = max(int(np.ceil(earliest)), 0)
+        overtime_start = int(avoid_closures(start + self.callin_min, duration, self.closures))
         sup, use = self.supply[conc], self.used[conc]
         s = start
-        limit = min(start + CREW_SEARCH_MIN, HORIZON_MIN - duration - 1)
-        while s <= limit:
+        while s <= min(overtime_start, HORIZON_MIN - duration):
             free = sup[s:s + duration] - use[s:s + duration]
             bad = np.flatnonzero(free < crew)
             if bad.size == 0:
                 use[s:s + duration] += crew
                 return s, True
             s += int(bad[0]) + 1
-        use[start:start + duration] += crew
-        return start, False
+        self.overtime[conc][overtime_start:overtime_start + duration] += crew
+        self.overtime_min[conc] += crew * duration
+        return overtime_start, False
 
 
 def _arrival_delays(n: int, level: dict, rng: np.random.Generator) -> np.ndarray:
@@ -136,7 +142,8 @@ def simulate(turns: pd.DataFrame, cfg: Config, roster: pd.DataFrame, scenario: S
     level = levels.get(scenario.delay_level, levels["none"])
     delay_in = _arrival_delays(len(turns), level, rng)
 
-    crew = CrewPool(minute_supply(roster, cfg.concourse_ids, scenario.crew_pct), closures)
+    crew = CrewPool(minute_supply(roster, cfg.concourse_ids, scenario.crew_pct), closures,
+                    callin_min=int(rc["overtime_callin_min"]))
     fuel_d = GreedyDispatcher(cfg, fleet_from_config(cfg, "fueling", scenario.fuel_trucks), closures)
     cat_d = GreedyDispatcher(cfg, fleet_from_config(cfg, "catering", scenario.catering_trucks), closures)
     ac = cfg.aircraft
@@ -245,18 +252,18 @@ def _crew_tables(crew: CrewPool, cfg: Config, bin_min: int = 30) -> tuple[pd.Dat
     rows, tl = [], []
     t0, t1 = cfg.chart_range()
     for conc in cfg.concourse_ids:
-        sup, use = crew.supply[conc], crew.used[conc]
+        sup, use, extra = crew.supply[conc], crew.used[conc], crew.overtime[conc]
         rows.append({
             "concourse": conc,
             "scheduled_h": sup.sum() / 60,
-            "working_h": np.minimum(use, sup).sum() / 60,
-            "idle_h": np.clip(sup - use, 0, None).sum() / 60,
-            "overtime_h": np.clip(use - sup, 0, None).sum() / 60,
+            "working_h": use.sum() / 60,
+            "idle_h": (sup - use).sum() / 60,
+            "overtime_h": crew.overtime_min[conc] / 60,
         })
         for b in range(t0 - t0 % bin_min, t1, bin_min):
             tl.append({"concourse": conc, "bin_start": b,
                        "on_duty": float(sup[b:b + bin_min].mean()),
-                       "working": float(use[b:b + bin_min].mean())})
+                       "working": float((use + extra)[b:b + bin_min].mean())})
     df = pd.DataFrame(rows)
     df["utilization"] = np.where(df["scheduled_h"] > 0, df["working_h"] / df["scheduled_h"], 0.0)
     return df, pd.DataFrame(tl)

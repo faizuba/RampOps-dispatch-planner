@@ -1,10 +1,11 @@
+import numpy as np
 import pandas as pd
 import pytest
 
 from core.kpis import compare, export_tables, summarize, zip_tables
 from core.schedule import load_schedule_csv
-from core.simulation import CAUSE_LIGHTNING, Scenario, simulate
-from core.staffing import suggest_roster
+from core.simulation import CAUSE_CREW, CAUSE_LIGHTNING, CrewPool, Scenario, simulate
+from core.staffing import HORIZON_MIN, suggest_roster
 
 
 @pytest.fixture(scope="module")
@@ -94,3 +95,68 @@ def test_day_with_only_hydrant_aircraft(cfg):
     assert summarize(sim)["fuel_late_jobs"] == 0
     tables = export_tables(sim)
     assert set(tables["truck_jobs"]["service"]) == {"catering"}
+
+
+# ---- Overtime crews ----------------------------------------------------------
+# These use cfg.roster rather than the suggested one, so they don't need OR-Tools.
+def without_crew(roster, concourse):
+    return roster.assign(headcount=roster["headcount"].where(roster["concourse"] != concourse, 0))
+
+
+def test_fewer_crew_never_means_more_on_time(cfg, turns):
+    on_time = [summarize(run(cfg, turns, cfg.roster, crew_pct=pct))["on_time_pct"] for pct in (100, 50, 0)]
+    assert on_time[0] > on_time[1] > on_time[2]
+
+
+def test_concourse_with_no_crew_waits_for_overtime(cfg, turns):
+    conc = turns["concourse"].mode()[0]
+    staffed = run(cfg, turns, cfg.roster).flights.query("concourse == @conc")
+    sim = run(cfg, turns, without_crew(cfg.roster, conc))
+    empty = sim.flights.query("concourse == @conc")
+    assert empty["crew_overtime"].all()
+    assert empty["on_time"].mean() < staffed["on_time"].mean()
+    assert (empty["cause"] == CAUSE_CREW).any()
+    # Every arrival waits the full call-in time for someone to meet it.
+    wait = empty["crew_arrival_start"] + cfg.services["ramp_crew"]["arrival_lead_min"] - empty["act_arr"]
+    assert (wait >= cfg.services["ramp_crew"]["overtime_callin_min"]).all()
+
+
+def test_overtime_hours_count_all_the_work(cfg, turns):
+    conc = turns["concourse"].mode()[0]
+    crew = run(cfg, turns, without_crew(cfg.roster, conc)).crew.set_index("concourse").loc[conc]
+    ac = cfg.aircraft.loc[turns.loc[turns["concourse"] == conc, "aircraft_type"]]
+    rc = cfg.services["ramp_crew"]
+    minutes = ac["bag_unload_min"] + rc["arrival_lead_min"] + ac["bag_load_min"] + rc["pushback_min"]
+    assert crew["overtime_h"] == pytest.approx((minutes * ac["ramp_crew"]).sum() / 60)
+    assert crew["working_h"] == crew["scheduled_h"] == 0
+
+
+def pool(on_duty, closures=(), callin_min=120):
+    return CrewPool({"A": np.full(HORIZON_MIN, on_duty)}, closures, callin_min)
+
+
+def test_rostered_crew_is_used_if_free_before_overtime_arrives():
+    p = pool(on_duty=4)
+    assert p.book("A", 600, 60, 4) == (600, True)
+    assert p.book("A", 600, 60, 4) == (660, True)    # waits for the first task to finish
+    assert p.book("A", 600, 60, 4) == (720, True)    # free just as overtime would arrive
+    assert p.book("A", 600, 60, 4) == (720, False)   # nobody until 780, so overtime does it
+
+
+def test_overtime_leaves_the_rostered_crew_free():
+    p = pool(on_duty=4)
+    assert p.book("A", 600, 60, 6) == (720, False)   # needs 6 and only 4 are rostered
+    assert p.book("A", 720, 60, 4) == (720, True)
+    assert (p.used["A"] <= p.supply["A"]).all()
+    assert p.overtime_min["A"] == 6 * 60
+
+
+def test_overtime_waits_out_a_lightning_closure():
+    p = pool(on_duty=0, closures=[(700, 760)])
+    assert p.book("A", 600, 30, 3) == (760, False)   # would arrive at 720, mid-closure
+
+
+def test_overtime_past_the_simulated_window_is_still_counted():
+    p = pool(on_duty=0)
+    assert p.book("A", HORIZON_MIN - 10, 30, 3) == (HORIZON_MIN + 110, False)
+    assert p.overtime_min["A"] == 90
