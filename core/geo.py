@@ -36,6 +36,7 @@ class Airfield:
     _dist: np.ndarray = field(default=None, init=False, repr=False)
     _next: np.ndarray = field(default=None, init=False, repr=False)
     _gate_index: dict = field(default_factory=dict, init=False, repr=False)
+    _apron: dict = field(default_factory=dict, init=False, repr=False)
 
     def __post_init__(self) -> None:
         self._node_ids = list(self.nodes)
@@ -67,6 +68,12 @@ class Airfield:
         self._dist, self._next = dist, nxt
         self._node_idx = idx
         self._gate_index = dict(zip(self.gates["gate"], self.gates.to_dict("records"), strict=True))
+        # Each gate's road node and apron distance never change, and the dispatchers
+        # ask for them on every drive time, so work them out once here.
+        self._apron = {}
+        for gate, g in self._gate_index.items():
+            node = self.nodes[g["road_node"]]
+            self._apron[gate] = (g["road_node"], haversine_m(g["lat"], g["lon"], node["lat"], node["lon"]))
 
     # ---- lookups -------------------------------------------------------
     def latlon(self, loc: str) -> tuple[float, float]:
@@ -78,11 +85,7 @@ class Airfield:
 
     def _anchor(self, loc: str) -> tuple[str, float]:
         """Road node a location hangs off, and the apron distance to it (m)."""
-        if loc in self._gate_index:
-            g = self._gate_index[loc]
-            node = self.nodes[g["road_node"]]
-            return g["road_node"], haversine_m(g["lat"], g["lon"], node["lat"], node["lon"])
-        return loc, 0.0
+        return self._apron.get(loc, (loc, 0.0))
 
     # ---- distances -----------------------------------------------------
     def distance_m(self, a: str, b: str) -> float:
