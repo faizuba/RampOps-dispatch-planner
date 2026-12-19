@@ -67,10 +67,9 @@ KPI_LABELS = {
 def delay_causes(sim: SimResult) -> pd.DataFrame:
     f = sim.flights
     late = f[f["cause"] != CAUSE_ON_TIME]
-    out = (late.groupby("cause")
-           .agg(flights=("turn_id", "count"), delay_min=("dep_delay", "sum"))
-           .reset_index().sort_values("delay_min", ascending=False))
-    return out
+    return (late.groupby("cause")
+            .agg(flights=("turn_id", "count"), delay_min=("dep_delay", "sum"))
+            .reset_index().sort_values("delay_min", ascending=False))
 
 
 def hourly_otp(sim: SimResult) -> pd.DataFrame:
