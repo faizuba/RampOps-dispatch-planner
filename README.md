@@ -154,6 +154,9 @@ ruff check .     # lint
 pytest           # about 100 tests, around 30 s
 ```
 
+With `make` installed (macOS and Linux have it), `make check` runs both, `make run` starts the app and
+`make` lists the other shortcuts.
+
 GitHub runs both on every push and pull request (Python 3.11 and 3.13), and once a week to catch a new
 package release that breaks something. The badge at the top shows the latest result. Dependabot opens a pull
 request when a GitHub Action used by the workflow has a new version.
