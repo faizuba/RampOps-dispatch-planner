@@ -18,6 +18,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Lint once, on its own, so a style slip shows up in seconds as a separate
+  # check instead of failing (and hiding) both test runs.
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install ruff
+        # Only ruff, at the version requirements-dev.txt asks for.
+        run: pip install "$(grep -E '^ruff\b' requirements-dev.txt)"
+      - name: Lint
+        run: ruff check --output-format github .
+
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -34,7 +50,5 @@ jobs:
           cache-dependency-path: requirements*.txt
       - name: Install
         run: pip install -r requirements-dev.txt
-      - name: Lint
-        run: ruff check --output-format github .
       - name: Test
         run: pytest -q
