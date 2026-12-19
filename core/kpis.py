@@ -123,6 +123,7 @@ def export_tables(sim: SimResult, coverage: pd.DataFrame | None = None) -> dict[
         "crew_timeline": _clock_cols(sim.crew_timeline, ["bin_start"]),
         "delay_causes": delay_causes(sim),
         "hourly_on_time": hourly_otp(sim),
+        "concourse_on_time": by_concourse(sim),
         "kpi_summary": kpi_df,
         "scenario": scenario_df,
     }

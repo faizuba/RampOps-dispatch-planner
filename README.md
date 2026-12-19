@@ -106,8 +106,8 @@ still departs before it arrives (say `sta` 25:00, `std` 00:30) is skipped with a
 ## Power BI / Excel export
 
 The KPIs page exports a zip of flat tables: `flights`, `truck_jobs`, `truck_stops`, `truck_summary`,
-`crew_summary`, `crew_timeline`, `crew_coverage`, `delay_causes`, `hourly_on_time`, `kpi_summary` and
-`scenario`. Times are minutes after midnight plus an `_hhmm` text column. In Power BI use
+`crew_summary`, `crew_timeline`, `crew_coverage`, `delay_causes`, `hourly_on_time`, `concourse_on_time`,
+`kpi_summary` and `scenario`. Times are minutes after midnight plus an `_hhmm` text column. In Power BI use
 **Get data → Folder** on the unzipped folder; `turn_id`, `job_id` and `truck` join the tables.
 
 ## Deploy to Streamlit Community Cloud
