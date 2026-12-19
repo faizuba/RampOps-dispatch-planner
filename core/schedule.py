@@ -7,6 +7,7 @@ same gate (STD). Times are minutes after local midnight.
 from __future__ import annotations
 
 import io
+import re
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -201,6 +202,11 @@ def load_schedule_csv(data: bytes | str, cfg: Config) -> LoadResult:
     origin, destination, gate, concourse. Flights without a gate get one assigned."""
     text = data.decode("utf-8-sig") if isinstance(data, bytes) else data
     raw = pd.read_csv(io.StringIO(text), dtype=str)
+    # read_csv skips blank (or spaces-only) lines, so counting rows would point at
+    # the wrong line after one. Each row's line in the file: the non-blank lines
+    # after the header, splitting and skipping the way read_csv does.
+    lines = re.split(r"\r\n|\r|\n", text)
+    file_lines = [n for n, ln in enumerate(lines, start=1) if ln.strip(" \t")][1:]
     raw.columns = [c.strip().lower() for c in raw.columns]
     missing = [c for c in UPLOAD_REQUIRED if c not in raw.columns]
     if missing:
@@ -221,7 +227,7 @@ def load_schedule_csv(data: bytes | str, cfg: Config) -> LoadResult:
     rows, pending = [], []
     first_line: dict[str, int] = {}  # flight number -> line it first appeared on
     for i, r in raw.iterrows():
-        line = i + 2  # header is line 1
+        line = file_lines[i]
         if pd.isna(r["aircraft_type"]):
             warnings.append(f"line {line}: no aircraft type, skipped")
             continue
