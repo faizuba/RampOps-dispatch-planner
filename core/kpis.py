@@ -12,6 +12,14 @@ from .timeutil import fmt_hhmm
 
 
 def summarize(sim: SimResult) -> dict:
+    """The day's headline numbers, keyed as in KPI_LABELS.
+
+    On time means pushback no later than the on-time threshold after STD
+    (services.yaml turnaround.on_time_threshold_min, 0 = D0). Pushback is
+    never before STD, so delays are 0 or more. Truck utilization is busy
+    time (driving, service, reloads) over shift time, averaged over the
+    fleet's trucks; crew utilization is total working hours over total
+    scheduled hours. With no flights the on-time figures are 100%."""
     f = sim.flights
     n = len(f)
     late = f[~f["on_time"]]
@@ -65,15 +73,20 @@ KPI_LABELS = {
 
 
 def delay_causes(sim: SimResult) -> pd.DataFrame:
+    """Late flights by the constraint that held them up: cause, flights and
+    delay_min (their total departure delay), biggest delay first. Each late
+    flight has exactly one cause (see core/simulation.py)."""
     f = sim.flights
     late = f[f["cause"] != CAUSE_ON_TIME]
-    out = (late.groupby("cause")
-           .agg(flights=("turn_id", "count"), delay_min=("dep_delay", "sum"))
-           .reset_index().sort_values("delay_min", ascending=False))
-    return out
+    return (late.groupby("cause")
+            .agg(flights=("turn_id", "count"), delay_min=("dep_delay", "sum"))
+            .reset_index().sort_values("delay_min", ascending=False))
 
 
 def hourly_otp(sim: SimResult) -> pd.DataFrame:
+    """On-time performance by scheduled departure hour: hour (25 = 01:00 the
+    next day), departures, on_time, avg_delay (mean departure delay over all
+    of the hour's departures, on-time ones counting as 0) and on_time_pct."""
     f = sim.flights.copy()
     f["hour"] = (f["std"] // 60).astype(int)
     g = f.groupby("hour").agg(departures=("turn_id", "count"), on_time=("on_time", "sum"),
@@ -83,6 +96,8 @@ def hourly_otp(sim: SimResult) -> pd.DataFrame:
 
 
 def by_concourse(sim: SimResult) -> pd.DataFrame:
+    """Per concourse: flights, delay_min (total departure delay) and
+    on_time_pct."""
     f = sim.flights
     g = f.groupby("concourse").agg(flights=("turn_id", "count"), on_time=("on_time", "mean"),
                                    delay_min=("dep_delay", lambda s: float(s.clip(lower=0).sum())))
@@ -94,6 +109,8 @@ def by_concourse(sim: SimResult) -> pd.DataFrame:
 # Exports
 # --------------------------------------------------------------------------
 def _clock_cols(df: pd.DataFrame, cols: list[str]) -> pd.DataFrame:
+    """A copy of df with an added `<col>_hhmm` text column for each of the
+    given minute columns it has (1470 -> '00:30+1'), for spreadsheet users."""
     df = df.copy()
     for c in cols:
         if c in df.columns:
@@ -124,6 +141,7 @@ def export_tables(sim: SimResult, coverage: pd.DataFrame | None = None) -> dict[
         "crew_timeline": _clock_cols(sim.crew_timeline, ["bin_start"]),
         "delay_causes": delay_causes(sim),
         "hourly_on_time": hourly_otp(sim),
+        "concourse_on_time": by_concourse(sim),
         "kpi_summary": kpi_df,
         "scenario": scenario_df,
     }
@@ -133,6 +151,7 @@ def export_tables(sim: SimResult, coverage: pd.DataFrame | None = None) -> dict[
 
 
 def zip_tables(tables: dict[str, pd.DataFrame]) -> bytes:
+    """The tables as one zip file in memory, one `<name>.csv` per table."""
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for name, df in tables.items():
@@ -141,6 +160,9 @@ def zip_tables(tables: dict[str, pd.DataFrame]) -> bytes:
 
 
 def compare(base: dict, scen: dict) -> pd.DataFrame:
+    """Two summarize() results side by side: kpi (its label), baseline,
+    scenario and change (scenario - baseline), in KPI_LABELS order. KPIs
+    missing from either side are left out."""
     rows = []
     for k in KPI_LABELS:
         b, s = base.get(k), scen.get(k)

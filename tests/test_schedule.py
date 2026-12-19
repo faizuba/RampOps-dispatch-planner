@@ -155,6 +155,24 @@ def test_upload_explains_unreadable_times(cfg):
     assert not any("invalid literal" in w for w in res.warnings)
 
 
+def test_upload_warnings_count_blank_lines(cfg):
+    # read_csv drops blank lines; the line numbers in warnings must still match the file.
+    csv = (
+        "\n"                              # line 1: blank, before the header
+        "airline,aircraft_type,sta,std\n"  # line 2: header
+        "UA,B738,08:00,08:50\n"            # line 3
+        "\n"                              # line 4: blank
+        "   \n"                           # line 5: spaces only
+        "UA,ZZZZ,09:00,09:50\n"            # line 6
+        "UA,B738,8:6o,10:50\n"             # line 7
+    )
+    for text in (csv, csv.replace("\n", "\r\n")):
+        res = load_schedule_csv(text, cfg)
+        assert len(res.turns) == 1
+        assert any(w.startswith("line 6:") and "ZZZZ" in w for w in res.warnings), res.warnings
+        assert any(w.startswith("line 7:") and "8:6o" in w for w in res.warnings), res.warnings
+
+
 @pytest.mark.parametrize("sta,std", [("25:00", "00:30"), ("99:00", "10:00")])
 def test_upload_skips_flights_that_depart_before_they_arrive(cfg, sta, std):
     # Adding a day to the STD isn't enough when the STA is itself after midnight (or a typo).
