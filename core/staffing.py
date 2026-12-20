@@ -45,6 +45,15 @@ def minute_demand(tasks: pd.DataFrame, by: str = "concourse") -> dict[str, np.nd
     return out
 
 
+def _shift_span(start, end) -> tuple[int, int]:
+    """A roster shift's start and end in minutes. An end at or before the start
+    means the shift runs past midnight: 22:00-06:00 -> (1320, 1800)."""
+    s, e = parse_hhmm(start), parse_hhmm(end)
+    if e <= s:
+        e += 1440
+    return s, e
+
+
 def minute_supply(roster: pd.DataFrame, groups: list[str], pct: float = 100.0) -> dict[str, np.ndarray]:
     """Scheduled crew on duty at each minute, per concourse."""
     out = {g: np.zeros(HORIZON_MIN, dtype=int) for g in groups}
@@ -52,9 +61,7 @@ def minute_supply(roster: pd.DataFrame, groups: list[str], pct: float = 100.0) -
         g = str(r.concourse)
         if g not in out:
             continue
-        s, e = parse_hhmm(r.start), parse_hhmm(r.end)
-        if e <= s:
-            e += 1440
+        s, e = _shift_span(r.start, r.end)
         head = int(math.floor(int(r.headcount) * pct / 100.0 + 1e-9))
         out[g][max(0, s):min(HORIZON_MIN, e)] += head
     return out
@@ -173,8 +180,6 @@ def _clock(m: int) -> str:
 def roster_hours(roster: pd.DataFrame) -> float:
     total = 0.0
     for r in roster.itertuples():
-        s, e = parse_hhmm(r.start), parse_hhmm(r.end)
-        if e <= s:
-            e += 1440
+        s, e = _shift_span(r.start, r.end)
         total += (e - s) * int(r.headcount) / 60
     return total

@@ -360,7 +360,7 @@ def _solve_block(block: pd.DataFrame, trucks: list[TruckState], cfg: Config, fle
     n_reload = max(int(math.ceil(job_load.sum() / cap)) + n_veh, greedy_reloads + 1)
 
     # Nodes: [0..V-1] truck starts, V: shared free end, then reloads, then jobs.
-    locations = sorted(set(tr.loc for tr in trucks) | {fleet.depot} | set(block["gate"]))
+    locations = sorted({tr.loc for tr in trucks} | {fleet.depot} | set(block["gate"]))
     loc_idx = {loc: i for i, loc in enumerate(locations)}
     END = n_veh
     R0 = n_veh + 1

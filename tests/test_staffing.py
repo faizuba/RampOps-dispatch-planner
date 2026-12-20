@@ -10,6 +10,7 @@ from core.staffing import (
     minute_demand,
     minute_supply,
     roster_hours,
+    short_staffed,
     suggest_roster,
 )
 
@@ -53,6 +54,23 @@ def test_coverage_gap_is_scheduled_minus_demand(cfg, turns):
     cov = coverage(turns, cfg.roster, cfg)
     assert set(cov["group"]) <= set(cfg.concourse_ids)
     assert np.array_equal(cov["gap"], cov["scheduled"] - cov["demand"])
+
+
+def test_short_staffed_lists_only_short_bins_worst_first():
+    cov = pd.DataFrame({"group": ["B", "B", "C", "C", "C"], "bin_start": [600, 630, 600, 630, 1470],
+                        "demand": [10, 8, 12, 9, 6], "scheduled": [10, 5, 7, 6, 3]})
+    cov["gap"] = cov["scheduled"] - cov["demand"]
+    short = short_staffed(cov)
+    # Fully staffed bins are left out; ties on shortfall go earliest first.
+    assert short[["group", "bin_start", "short_by"]].values.tolist() == [
+        ["C", 600, 5], ["B", 630, 3], ["C", 630, 3], ["C", 1470, 3]]
+    assert short["time"].tolist() == ["10:00", "10:30", "10:30", "00:30+1"]
+    assert "short_by" not in cov.columns  # the input is left alone
+
+
+def test_short_staffed_on_a_fully_staffed_day_is_empty(cfg, turns):
+    cov = coverage(turns, cfg.roster, cfg).assign(gap=0)
+    assert short_staffed(cov).empty
 
 
 def test_coverage_gaps_finds_exact_times_and_worst_shortfall(cfg):

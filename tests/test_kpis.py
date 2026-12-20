@@ -69,3 +69,13 @@ def test_zip_holds_every_table(cfg, turns, sim):
         flights = pd.read_csv(z.open("flights.csv"))
     assert len(flights) == len(sim.flights)
     assert flights["std_hhmm"].str.match(r"^\d\d:\d\d(\+1)?$").all()
+
+
+def test_export_has_on_time_by_concourse(sim):
+    # The KPI page charts this, so it should be in the export too.
+    conc = export_tables(sim)["concourse_on_time"].set_index("concourse")
+    assert list(conc.columns) == ["flights", "delay_min", "on_time_pct"]
+    f = sim.flights
+    assert conc["flights"].sum() == len(f)
+    for name, group in f.groupby("concourse"):
+        assert conc.loc[name, "on_time_pct"] == pytest.approx(100 * group["on_time"].mean())
