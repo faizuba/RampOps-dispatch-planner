@@ -270,13 +270,23 @@ def load_schedule_csv(data: bytes | str, cfg: Config) -> LoadResult:
             "sta": sta, "std": std,
         }
         gate = str(r["gate"]).strip().upper() if pd.notna(r["gate"]) and str(r["gate"]).strip() else None
-        if gate and gate in gate_lookup.index:
+        known = gate is not None and gate in gate_lookup.index
+        # A widebody physically doesn't fit a narrowbody gate, so that gate can't be kept as given.
+        too_small = known and row["category"] == "widebody" and not bool(gate_lookup.loc[gate, "widebody"])
+        if known and not too_small:
             row["gate"] = gate
             row["concourse"] = gate_lookup.loc[gate, "concourse"]
             if not book.is_free(gate, sta, std):
                 warnings.append(f"line {line}: gate {gate} overlaps another flight; kept as given")
             book.book(gate, sta, std)
             rows.append(row)
+        elif too_small:
+            warnings.append(f"line {line}: gate {gate} is not a widebody gate, so it can't take a "
+                            f"{ac_type}; assigning one")
+            # Same concourse first, then the airline's others (B has no widebody gates at all).
+            own = gate_lookup.loc[gate, "concourse"]
+            row["_concourses"] = list(dict.fromkeys([own, *concourses_for_airline(cfg, airline)]))
+            pending.append(row)
         else:
             if gate:
                 warnings.append(f"line {line}: gate {gate} not in airport.json, assigning one")

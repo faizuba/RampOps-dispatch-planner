@@ -80,6 +80,44 @@ def test_upload_assigns_missing_gates_and_flags_bad_rows(cfg):
     assert late["std"] == 24 * 60 + 20
 
 
+def test_upload_moves_widebodies_off_narrowbody_gates(cfg):
+    wide_gates = set(cfg.gates.loc[cfg.gates["widebody"], "gate"])
+    assert {"B1", "C1", "H3"}.isdisjoint(wide_gates) and {"C16", "K2"} <= wide_gates   # the premise
+    csv = (
+        "airline,aircraft_type,sta,std,arr_flight,gate\n"
+        "UA,B789,10:00,12:30,UA900,C1\n"     # narrowbody gate: moves to C's widebody gates
+        "UA,B77W,10:00,12:30,UA901,B1\n"     # B has no widebody gates: moves to another UA concourse
+        "AA,B772,10:00,12:30,AA902,H3\n"     # AA's widebody gates are on K
+        "UA,B789,14:00,16:00,UA903,C16\n"    # already a widebody gate: kept
+        "UA,B738,10:00,11:00,UA904,C17\n"    # narrowbody at a widebody gate: kept, as before
+    )
+    res = load_schedule_csv(csv, cfg)
+    t = res.turns.set_index("arr_flight")
+    assert len(t) == 5
+    assert set(t.loc[["UA900", "UA901", "AA902", "UA903"], "gate"]) <= wide_gates
+    assert t.loc["UA900", "concourse"] == "C"
+    assert t.loc["UA901", "concourse"] in {"B", "C", "E", "F"}
+    assert t.loc["AA902", "concourse"] in {"G", "H", "K", "L"}
+    assert (t.loc["UA903", "gate"], t.loc["UA904", "gate"]) == ("C16", "C17")
+    for line, gate, ac in [(2, "C1", "B789"), (3, "B1", "B77W"), (4, "H3", "B772")]:
+        expected = f"line {line}: gate {gate} is not a widebody gate, so it can't take a {ac}; assigning one"
+        assert expected in res.warnings
+    assert not any("C16" in w or "C17" in w for w in res.warnings)
+    # never two flights on one gate at once
+    for gate, g in res.turns.groupby("gate"):
+        g = g.sort_values("sta")
+        assert (g["sta"].iloc[1:].to_numpy() >= g["std"].iloc[:-1].to_numpy()).all(), gate
+
+
+def test_upload_skips_a_widebody_when_no_widebody_gate_is_free(cfg):
+    # C has three widebody gates and B none, so a fourth UA widebody at the same time has nowhere to go.
+    rows = "".join(f"UA,B789,10:00,12:30,UA{900 + i},{gate}\n"
+                   for i, gate in enumerate(["C16", "C17", "C18", "B1"]))
+    res = load_schedule_csv("airline,aircraft_type,sta,std,arr_flight,gate\n" + rows, cfg)
+    assert sorted(res.turns["arr_flight"]) == ["UA900", "UA901", "UA902"]
+    assert "UA903: no free gate, skipped" in res.warnings
+
+
 def test_upload_requires_core_columns(cfg):
     with pytest.raises(ValueError, match="missing required columns"):
         load_schedule_csv("airline,sta\nUA,08:00\n", cfg)
