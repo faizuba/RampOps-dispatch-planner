@@ -190,3 +190,48 @@ def test_shipped_aircraft_numbers_are_numbers(cfg):
 def test_fuel_and_catering_amounts_may_have_decimals(config_copy):
     replace_in(config_copy / "aircraft.csv", A320, A320.replace(",3200,", ",3200.5,"))
     assert load_config(config_copy).aircraft.loc["A320", "fuel_uplift_gal"] == 3200.5
+
+
+def edit_airport(config_dir, change):
+    """Load airport.json, let `change` edit the dict, and save it again."""
+    path = config_dir / "airport.json"
+    airport = json.loads(path.read_text())
+    change(airport)
+    path.write_text(json.dumps(airport))
+
+
+def _copy_concourse_c(airport):
+    # Someone copies the C block to add a concourse, renames the gates, forgets the id.
+    c = next(c for c in airport["concourses"] if c["id"] == "C")
+    copy = json.loads(json.dumps(c))
+    copy["gates"] = [g + "X" for g in c["gates"]]
+    copy["widebody_gates"] = [g + "X" for g in c.get("widebody_gates", [])]
+    airport["concourses"].append(copy)
+
+
+def _pin(gate, coords):
+    """A change that adds a gate_coords pin to concourse B."""
+    def change(airport):
+        next(c for c in airport["concourses"] if c["id"] == "B")["gate_coords"] = {gate: coords}
+    return change
+
+
+@pytest.mark.parametrize("change,message", [
+    # Both used to load silently: C was counted twice in crew coverage, and the pin was ignored.
+    (_copy_concourse_c, r"airport\.json: concourse id C appears twice"),
+    (_pin("B99", [41.98, -87.905]), r"concourse B: gate_coords has gate B99, which isn't in its gate list"),
+    (_pin("C17", [41.98, -87.905]), r"concourse B: gate_coords has gate C17"),  # a real gate, wrong concourse
+    (_pin("B3", "41.98, -87.905"), r"gate_coords for B3 should be \[lat, lon\] .*got '41\.98, -87\.905'"),
+    (_pin("B3", [41.98]), r"gate_coords for B3 should be \[lat, lon\]"),
+    (_pin("B3", [41.98, None]), r"gate_coords for B3 should be \[lat, lon\]"),
+])
+def test_airport_mistakes_name_the_concourse_and_gate(config_copy, change, message):
+    edit_airport(config_copy, change)
+    with pytest.raises(ValueError, match=message):
+        load_config(config_copy)
+
+
+def test_a_correct_gate_pin_still_moves_the_gate(config_copy):
+    edit_airport(config_copy, _pin("B3", [41.9811, -87.9077]))
+    gate = load_config(config_copy).gates.set_index("gate").loc["B3"]
+    assert (gate["lat"], gate["lon"]) == (41.9811, -87.9077)

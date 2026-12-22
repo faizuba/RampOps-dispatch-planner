@@ -221,10 +221,21 @@ def load_roster(path: Path) -> pd.DataFrame:
     return df[ROSTER_COLUMNS]
 
 
+def _is_lat_lon(value) -> bool:
+    """True for a pair of numbers like [41.98, -87.905] (not text, not True/False)."""
+    return (isinstance(value, (list, tuple)) and len(value) == 2
+            and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in value))
+
+
 def validate(airport: dict, aircraft: pd.DataFrame, services: dict) -> None:
     nodes = airport["road_nodes"]
     gates_seen: set[str] = set()
+    ids_seen: set[str] = set()
     for c in airport["concourses"]:
+        # A copied concourse block with the old id loads fine but counts that concourse twice.
+        if c["id"] in ids_seen:
+            raise ConfigError(f"airport.json: concourse id {c['id']} appears twice")
+        ids_seen.add(c["id"])
         if c["road_node"] not in nodes:
             raise ConfigError(f"airport.json: concourse {c['id']}: unknown road_node {c['road_node']}")
         for g in c["gates"]:
@@ -234,6 +245,14 @@ def validate(airport: dict, aircraft: pd.DataFrame, services: dict) -> None:
         for g in c.get("widebody_gates", []):
             if g not in c["gates"]:
                 raise ConfigError(f"airport.json: concourse {c['id']}: widebody gate {g} isn't in its gate list")
+        # A typo in a pinned gate's name used to be ignored: the pin just never showed up.
+        for g, coords in c.get("gate_coords", {}).items():
+            if g not in c["gates"]:
+                raise ConfigError(f"airport.json: concourse {c['id']}: gate_coords has gate {g}, "
+                                  f"which isn't in its gate list")
+            if not _is_lat_lon(coords):
+                raise ConfigError(f"airport.json: concourse {c['id']}: gate_coords for {g} should be "
+                                  f"[lat, lon] like [41.98, -87.905], got {coords!r}")
         for op in c["operators"]:
             for t in op["fleet"]:
                 if t not in aircraft.index:
