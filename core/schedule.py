@@ -199,7 +199,9 @@ def template_csv(cfg: Config, n: int = 12, seed: int = 3) -> str:
 def load_schedule_csv(data: bytes | str, cfg: Config) -> LoadResult:
     """Read an uploaded flight file. Required columns: airline, aircraft_type,
     sta, std (HH:MM, or 12-hour like 8:05 PM). Optional: arr_flight, dep_flight,
-    origin, destination, gate, concourse. Flights without a gate get one assigned."""
+    origin, destination, gate, concourse. Flights without a gate get one assigned,
+    on the given concourse if there is one. A gate or concourse that can't be used
+    (unknown, or too small for a widebody) is replaced, with a warning."""
     text = data.decode("utf-8-sig") if isinstance(data, bytes) else data
     raw = pd.read_csv(io.StringIO(text), dtype=str)
     # read_csv skips blank (or spaces-only) lines, so counting rows would point at
@@ -224,6 +226,7 @@ def load_schedule_csv(data: bytes | str, cfg: Config) -> LoadResult:
     buffer = int(cfg.services["turnaround"]["gate_buffer_min"])
     book = GateBook(cfg, buffer)
     gate_lookup = cfg.gates.set_index("gate")
+    wide_concourses = set(cfg.gates.loc[cfg.gates["widebody"], "concourse"])
     rows, pending = [], []
     first_line: dict[str, int] = {}  # flight number -> line it first appeared on
     for i, r in raw.iterrows():
@@ -268,6 +271,7 @@ def load_schedule_csv(data: bytes | str, cfg: Config) -> LoadResult:
             "aircraft_type": ac_type,
             "category": cfg.aircraft.loc[ac_type, "category"],
             "sta": sta, "std": std,
+            "_line": line,
         }
         gate = str(r["gate"]).strip().upper() if pd.notna(r["gate"]) and str(r["gate"]).strip() else None
         known = gate is not None and gate in gate_lookup.index
@@ -290,13 +294,25 @@ def load_schedule_csv(data: bytes | str, cfg: Config) -> LoadResult:
         else:
             if gate:
                 warnings.append(f"line {line}: gate {gate} not in airport.json, assigning one")
-            conc = str(r["concourse"]).strip().upper() if pd.notna(r["concourse"]) else None
-            row["_concourses"] = [conc] if conc in cfg.concourse_ids else concourses_for_airline(cfg, airline)
+            conc = r["concourse"] if pd.notna(r["concourse"]) else None
+            if conc is None:
+                row["_concourses"] = concourses_for_airline(cfg, airline)
+            elif conc not in cfg.concourse_ids:
+                warnings.append(f"line {line}: concourse {conc} not in airport.json, assigning one")
+                row["_concourses"] = concourses_for_airline(cfg, airline)
+            elif row["category"] == "widebody" and conc not in wide_concourses:
+                # Same reason as a narrowbody gate above: nowhere on that concourse fits it.
+                warnings.append(f"line {line}: concourse {conc} has no widebody gates, so it can't "
+                                f"take a {ac_type}; assigning one")
+                row["_concourses"] = concourses_for_airline(cfg, airline)
+            else:
+                row["_concourses"] = [conc]  # as given, even if that means no free gate
             pending.append(row)
 
     for row in sorted(pending, key=lambda x: x["sta"]):
         wide = row["category"] == "widebody"
-        for conc in row.pop("_concourses"):
+        tried = row.pop("_concourses")
+        for conc in tried:
             gate = book.find(conc, wide, row["sta"], row["std"])
             if gate:
                 book.book(gate, row["sta"], row["std"])
@@ -304,7 +320,13 @@ def load_schedule_csv(data: bytes | str, cfg: Config) -> LoadResult:
                 rows.append(row)
                 break
         else:
-            warnings.append(f"{row['arr_flight']}: no free gate, skipped")
+            # Say whether the gates were all busy or the concourses have none that fit.
+            fits = [c for c in tried if not wide or c in wide_concourses]
+            if fits:
+                kind = "widebody gate" if wide else "gate"
+                warnings.append(f"line {row['_line']}: no free {kind} on {', '.join(fits)}, skipped")
+            else:
+                warnings.append(f"line {row['_line']}: no widebody gates on {', '.join(tried)}, skipped")
 
     if not rows:
         raise ValueError("no usable flights in the file")

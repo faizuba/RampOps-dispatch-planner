@@ -115,7 +115,7 @@ def test_upload_skips_a_widebody_when_no_widebody_gate_is_free(cfg):
                    for i, gate in enumerate(["C16", "C17", "C18", "B1"]))
     res = load_schedule_csv("airline,aircraft_type,sta,std,arr_flight,gate\n" + rows, cfg)
     assert sorted(res.turns["arr_flight"]) == ["UA900", "UA901", "UA902"]
-    assert "UA903: no free gate, skipped" in res.warnings
+    assert "line 5: no free widebody gate on C, skipped" in res.warnings
 
 
 def test_upload_requires_core_columns(cfg):
