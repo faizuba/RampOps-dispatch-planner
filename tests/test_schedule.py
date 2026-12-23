@@ -3,6 +3,7 @@ import pytest
 
 from core.schedule import (
     TURN_COLUMNS,
+    concourses_for_airline,
     flight_board,
     generate_schedule,
     load_schedule_csv,
@@ -116,6 +117,66 @@ def test_upload_skips_a_widebody_when_no_widebody_gate_is_free(cfg):
     res = load_schedule_csv("airline,aircraft_type,sta,std,arr_flight,gate\n" + rows, cfg)
     assert sorted(res.turns["arr_flight"]) == ["UA900", "UA901", "UA902"]
     assert "line 5: no free widebody gate on C, skipped" in res.warnings
+
+
+def test_upload_moves_widebodies_off_concourses_without_widebody_gates(cfg):
+    wide_gates = set(cfg.gates.loc[cfg.gates["widebody"], "gate"])
+    csv = (
+        "airline,aircraft_type,sta,std,arr_flight,concourse\n"
+        "UA,B789,08:00,10:30,UA1,B\n"     # B has no widebody gates: UA's are on C
+        "AA,B772,08:00,10:30,AA2,h\n"     # H has none either (lower case as typed): AA's are on K
+        "LH,A359,08:00,10:30,LH3,M\n"     # M has widebody gates: kept
+    )
+    res = load_schedule_csv(csv, cfg)
+    t = res.turns.set_index("arr_flight")
+    assert len(t) == 3
+    assert set(t["gate"]) <= wide_gates
+    assert list(t.loc[["UA1", "AA2", "LH3"], "concourse"]) == ["C", "K", "M"]
+    assert res.warnings == [
+        "line 2: concourse B has no widebody gates, so it can't take a B789; assigning one",
+        "line 3: concourse H has no widebody gates, so it can't take a B772; assigning one",
+    ]
+
+
+def test_upload_warns_about_unknown_concourses(cfg):
+    csv = (
+        "airline,aircraft_type,sta,std,arr_flight,concourse\n"
+        "UA,B738,09:00,10:00,UA2,Z\n"     # no concourse Z: assigned on a UA concourse
+        "AA,A321,09:00,10:00,AA3,T3\n"
+        "UA,B738,09:00,10:00,UA4,c\n"     # known, just lower case: kept, no warning
+    )
+    res = load_schedule_csv(csv, cfg)
+    t = res.turns.set_index("arr_flight")
+    assert t.loc["UA2", "concourse"] in {"B", "C", "E", "F"}
+    assert t.loc["AA3", "concourse"] in {"G", "H", "K", "L"}
+    assert t.loc["UA4", "concourse"] == "C"
+    assert res.warnings == [
+        "line 2: concourse Z not in airport.json, assigning one",
+        "line 3: concourse T3 not in airport.json, assigning one",
+    ]
+
+
+def test_upload_keeps_a_given_concourse_even_when_it_is_full(cfg):
+    # G has six gates. A seventh flight at the same time is skipped, not moved to H.
+    n_gates = int((cfg.gates["concourse"] == "G").sum())
+    rows = "".join(f"AA,A321,09:00,10:00,AA{i},G\n" for i in range(n_gates + 1))
+    res = load_schedule_csv("airline,aircraft_type,sta,std,arr_flight,concourse\n" + rows, cfg)
+    assert len(res.turns) == n_gates
+    assert set(res.turns["concourse"]) == {"G"}
+    assert res.warnings == [f"line {n_gates + 2}: no free gate on G, skipped"]
+
+
+def test_upload_says_when_an_airline_has_no_widebody_gates_at_all(cfg):
+    # Air Canada only uses E, which has no widebody gates, so "no free gate" would mislead.
+    assert concourses_for_airline(cfg, "AC") == ["E"]   # the premise
+    csv = (
+        "airline,aircraft_type,sta,std,arr_flight\n"
+        "AC,E175,08:00,09:00,AC1\n"
+        "AC,B789,08:00,10:30,AC2\n"
+    )
+    res = load_schedule_csv(csv, cfg)
+    assert list(res.turns["arr_flight"]) == ["AC1"]
+    assert res.warnings == ["line 3: no widebody gates on E, skipped"]
 
 
 def test_upload_requires_core_columns(cfg):
