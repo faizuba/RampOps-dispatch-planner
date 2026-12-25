@@ -97,6 +97,17 @@ def test_day_with_only_hydrant_aircraft(cfg):
     assert set(tables["truck_jobs"]["service"]) == {"catering"}
 
 
+def test_turn_shorter_than_the_minimum_is_as_late_as_the_upload_warned(cfg):
+    # 30 min on the ground for a B738, which needs 45: load_schedule_csv warns
+    # "at least 15 min late", and the simulator has to agree even on a calm day.
+    csv = "airline,aircraft_type,sta,std,arr_flight\nUA,B738,09:00,09:30,UA2\n"
+    res = load_schedule_csv(csv, cfg)
+    assert any("at least 15 min late" in w for w in res.warnings)
+    sim = simulate(res.turns, cfg, cfg.roster, Scenario(delay_level="none", fuel_trucks=10, catering_trucks=10))
+    flight = sim.flights.iloc[0]
+    assert flight["pushback"] - flight["std"] >= 15
+
+
 # ---- Overtime crews ----------------------------------------------------------
 # These use cfg.roster rather than the suggested one, so they don't need OR-Tools.
 def without_crew(roster, concourse):

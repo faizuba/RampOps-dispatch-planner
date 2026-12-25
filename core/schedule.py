@@ -256,6 +256,14 @@ def load_schedule_csv(data: bytes | str, cfg: Config) -> LoadResult:
         if pd.isna(airline):
             warnings.append(f"line {line}: no airline, skipped")
             continue
+        # A schedule can really be this tight (a typo, or a plan that's already late), so
+        # the flight is kept. But the simulator never pushes back before block-in plus the
+        # minimum turn, so say up front why this flight will keep showing up late.
+        min_turn = int(cfg.aircraft.loc[ac_type, "min_turn_min"])
+        if std - sta < min_turn:
+            warnings.append(f"line {line}: {std - sta} min on the ground is less than the {min_turn} min "
+                            f"a {ac_type} needs to turn; kept, but even arriving on time it pushes back at least "
+                            f"{min_turn - (std - sta)} min late")
         # A through flight can keep its number both ways, so only other lines count.
         for no in dict.fromkeys(n for n in (r["arr_flight"], r["dep_flight"]) if pd.notna(n)):
             if no in first_line:

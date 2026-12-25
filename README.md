@@ -104,8 +104,9 @@ concourse keeps it, and is skipped if that concourse has no free gate. The airli
 instead, with a warning, when the gate or concourse can't take the flight: it isn't in `airport.json`, or
 it's a widebody on a narrowbody gate or on a concourse with no widebody gates (only C, K and M have them at
 ORD). A departure earlier than its arrival is read as after midnight; a row that still departs before it
-arrives (say `sta` 25:00, `std` 00:30) is skipped with a warning. Every warning starts with the line in the
-file it's about. See `data/sample_flights.csv`, or download the template from the sidebar.
+arrives (say `sta` 25:00, `std` 00:30) is skipped with a warning. A flight with less ground time than its
+aircraft's `min_turn_min` (in `aircraft.csv`) is kept, with a warning saying how late it will push back
+even if it arrives on time. Every warning starts with the line in the file it's about. See `data/sample_flights.csv`, or download the template from the sidebar.
 
 ## Power BI / Excel export
 

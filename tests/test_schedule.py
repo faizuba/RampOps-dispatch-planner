@@ -240,6 +240,25 @@ def test_upload_reads_12_hour_times(cfg):
     assert res.warnings == []
 
 
+def test_upload_warns_when_ground_time_is_shorter_than_the_minimum_turn(cfg):
+    turn = cfg.aircraft["min_turn_min"]
+    assert (turn["B738"], turn["B77W"]) == (45, 110)   # the premise (config/aircraft.csv)
+    csv = (
+        "airline,aircraft_type,sta,std,arr_flight\n"
+        "UA,B738,08:00,08:45,UA1\n"       # exactly the minimum: fine
+        "UA,B738,09:00,09:30,UA2\n"       # 30 min, needs 45
+        "UA,B77W,23:30,00:20,UA3\n"       # past midnight: 50 min, needs 110
+    )
+    res = load_schedule_csv(csv, cfg)
+    assert len(res.turns) == 3                         # kept: the schedule may really be this tight
+    assert res.warnings == [
+        "line 3: 30 min on the ground is less than the 45 min a B738 needs to turn; "
+        "kept, but even arriving on time it pushes back at least 15 min late",
+        "line 4: 50 min on the ground is less than the 110 min a B77W needs to turn; "
+        "kept, but even arriving on time it pushes back at least 60 min late",
+    ]
+
+
 def test_upload_explains_unreadable_times(cfg):
     csv = (
         "airline,aircraft_type,sta,std\n"
