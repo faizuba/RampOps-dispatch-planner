@@ -2,8 +2,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from core.config import CONFIG_DIR, load_config
 from core.kpis import compare, export_tables, summarize, zip_tables
-from core.schedule import load_schedule_csv
+from core.schedule import generate_schedule, load_schedule_csv
 from core.simulation import CAUSE_CREW, CAUSE_LIGHTNING, CrewPool, Scenario, simulate
 from core.staffing import HORIZON_MIN, suggest_roster
 
@@ -106,6 +107,26 @@ def test_turn_shorter_than_the_minimum_is_as_late_as_the_upload_warned(cfg):
     sim = simulate(res.turns, cfg, cfg.roster, Scenario(delay_level="none", fuel_trucks=10, catering_trucks=10))
     flight = sim.flights.iloc[0]
     assert flight["pushback"] - flight["std"] >= 15
+
+
+def test_delay_levels_can_have_any_names(tmp_path):
+    # simulate() used to look up a level called "none" on every run, so renaming
+    # it in services.yaml (here to "calm") raised KeyError: 'none'.
+    for f in CONFIG_DIR.iterdir():
+        if f.is_file():
+            (tmp_path / f.name).write_bytes(f.read_bytes())
+    services = tmp_path / "services.yaml"
+    services.write_text(services.read_text().replace("    none:    {", "    calm:    {", 1))
+    cfg = load_config(tmp_path)
+    assert "none" not in cfg.services["simulation"]["delay_levels"]
+    turns = generate_schedule(cfg, n_turns=60, seed=5)
+
+    def flights(level):
+        return run(cfg, turns, cfg.roster, delay_level=level, seed=4).flights
+
+    assert (flights("calm")["act_arr"] == flights("calm")["sta"]).all()  # "On schedule": nobody late
+    # A level that isn't in services.yaml gets default_delay_level ("typical").
+    pd.testing.assert_frame_equal(flights("stormy"), flights("typical"))
 
 
 # ---- Overtime crews ----------------------------------------------------------

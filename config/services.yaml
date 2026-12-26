@@ -52,6 +52,9 @@ optimizer:
 
 simulation:
   default_delay_level: typical
+  # p_late: share of flights that arrive late, 0 to 1 (0.25 = 25%), by about
+  # mean_late_min. The rest arrive between early_min and late_jitter_min minutes
+  # from STA (negative = early), so early_min can't be bigger than late_jitter_min.
   delay_levels:
     none:    {label: "On schedule",  p_late: 0.00, mean_late_min: 0,  early_min: 0,   late_jitter_min: 0}
     typical: {label: "Typical day",  p_late: 0.25, mean_late_min: 18, early_min: -10, late_jitter_min: 5}

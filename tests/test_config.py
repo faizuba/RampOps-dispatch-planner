@@ -113,7 +113,17 @@ def replace_in(path, old, new):
     ("services.yaml", "time_limit_s: 8", "time_limit_s: 0", r"optimizer\.time_limit_s must be at least 1"),
     ("services.yaml", 'chart_start: "05:00"', 'chart_start: "5am"', r"day\.chart_start .*HH:MM"),
     ("services.yaml", 'shift: ["04:30", "24:30"]', 'shift: ["04:30"]', r"fueling\.shift must be \[start, end\]"),
+    ("services.yaml", 'shift: ["04:30", "24:30"]', 'shift: ["04:30", "00:30"]',
+     r"fueling\.shift ends at 00:30, which isn't after it starts \(04:30\)\. .*00:30 the next morning is 24:30"),
+    ("services.yaml", 'shift: ["04:30", "24:30"]', 'shift: ["04:30", "04:30"]', r"fueling\.shift ends at 04:30"),
+    ("services.yaml", 'chart_end: "24:30"', 'chart_end: "00:30"',
+     r"chart range \(day\.chart_start to day\.chart_end\) ends at 00:30, which isn't after it starts \(05:00\)"),
     ("services.yaml", "default_delay_level: typical", "default_delay_level: usual", r"usual isn't one of"),
+    ("services.yaml", "p_late: 0.25", "p_late: 25",
+     r"delay_levels\.typical\.p_late is the share of flights .* from 0 to 1 .*got 25"),
+    ("services.yaml", "p_late: 0.25", "p_late: -0.1", r"delay_levels\.typical\.p_late must be at least 0"),
+    ("services.yaml", "early_min: -10, late_jitter_min: 5", "early_min: 10, late_jitter_min: 5",
+     r"delay_levels\.typical: early_min \(10\) can't be later than late_jitter_min \(5\)"),
     ("services.yaml", "depot: FUEL_FARM", "depot: FUEL_FRAM", r"FUEL_FRAM isn't a road node"),
     ("services.yaml", "optimizer:", "optimizer: [", r"services\.yaml: "),
     ("airport.json", "{", "{,", r"airport\.json: "),
@@ -127,6 +137,15 @@ def test_config_mistakes_name_the_file_and_setting(config_copy, name, old, new, 
     replace_in(config_copy / name, old, new)
     with pytest.raises(ValueError, match=message):
         load_config(config_copy)
+
+
+def test_delay_level_limits_are_allowed(config_copy):
+    # Every flight late, and an on-time spread of a single minute, are odd but valid.
+    replace_in(config_copy / "services.yaml", "p_late: 0.45", "p_late: 1")
+    replace_in(config_copy / "services.yaml", "early_min: -10, late_jitter_min: 5", "early_min: 5, late_jitter_min: 5")
+    levels = load_config(config_copy).services["simulation"]["delay_levels"]
+    assert levels["bad"]["p_late"] == 1
+    assert levels["typical"]["early_min"] == levels["typical"]["late_jitter_min"]
 
 
 def test_missing_config_file_is_named(config_copy):
