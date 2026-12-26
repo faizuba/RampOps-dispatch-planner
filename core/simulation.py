@@ -138,8 +138,12 @@ def simulate(turns: pd.DataFrame, cfg: Config, roster: pd.DataFrame, scenario: S
         turns = pd.concat([turns, extra], ignore_index=True)
     turns = turns.sort_values(["sta", "gate"]).reset_index(drop=True)
 
-    levels = cfg.services["simulation"]["delay_levels"]
-    level = levels.get(scenario.delay_level, levels["none"])
+    # services.yaml can name its delay levels anything, so don't assume a "none" level
+    # exists; an unknown level gets the default one, which config.py checks is there.
+    sim_cfg = cfg.services["simulation"]
+    levels = sim_cfg["delay_levels"]
+    level_name = scenario.delay_level if scenario.delay_level in levels else sim_cfg["default_delay_level"]
+    level = levels[level_name]
     delay_in = _arrival_delays(len(turns), level, rng)
 
     crew = CrewPool(minute_supply(roster, cfg.concourse_ids, scenario.crew_pct), closures,
