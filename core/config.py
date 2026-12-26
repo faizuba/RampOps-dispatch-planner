@@ -130,6 +130,14 @@ def _check_setting(where: str, value, kind) -> None:
         raise ConfigError(f"services.yaml: {where} must be at least {kind}, got {value}")
 
 
+def _check_ends_after_start(where: str, start, end) -> None:
+    """Clock ranges in services.yaml don't wrap past midnight: "00:30" is the start of
+    the day, so a range that runs late has to say "24:30"."""
+    if parse_hhmm(end) <= parse_hhmm(start):
+        raise ConfigError(f"services.yaml: {where} ends at {end}, which isn't after it starts ({start}). "
+                          f"Write times after midnight as 24:xx: 00:30 the next morning is 24:30")
+
+
 def _check_section(where: str, section, settings: dict) -> None:
     if not isinstance(section, dict):
         raise ConfigError(f"services.yaml: the {where} section is missing")
@@ -142,12 +150,17 @@ def validate_services(services: dict) -> None:
         raise ConfigError("services.yaml is empty")
     for name, settings in SERVICE_SETTINGS.items():
         _check_section(name, services.get(name), settings)
+    day = services["day"]
+    _check_ends_after_start("the chart range (day.chart_start to day.chart_end)", day["chart_start"], day["chart_end"])
     for svc in SERVICES:
         shift = services[svc].get("shift")
         if not isinstance(shift, list) or len(shift) != 2:
             raise ConfigError(f"services.yaml: {svc}.shift must be [start, end]")
         for value in shift:
             _check_setting(f"{svc}.shift", value, CLOCK)
+        # A shift ending before it starts used to load, and the KPIs page showed
+        # negative truck utilization.
+        _check_ends_after_start(f"{svc}.shift", *shift)
     sim = services["simulation"]
     _check_section("simulation.lightning", sim.get("lightning"),
                    {"default_start": CLOCK, "default_duration_min": 1})
@@ -155,7 +168,17 @@ def validate_services(services: dict) -> None:
     if not isinstance(levels, dict) or not levels:
         raise ConfigError("services.yaml: the simulation.delay_levels section is missing")
     for name, level in levels.items():
-        _check_section(f"simulation.delay_levels.{name}", level, DELAY_LEVEL_SETTINGS)
+        where = f"simulation.delay_levels.{name}"
+        _check_section(where, level, DELAY_LEVEL_SETTINGS)
+        # Both of these used to load fine: p_late 25 (meant as 25%) made every flight
+        # late, and early_min above late_jitter_min crashed the what-if simulator.
+        if level["p_late"] > 1:
+            raise ConfigError(f"services.yaml: {where}.p_late is the share of flights that arrive late, "
+                              f"from 0 to 1 (0.25 = 25%), got {level['p_late']}")
+        if level["early_min"] > level["late_jitter_min"]:
+            raise ConfigError(f"services.yaml: {where}: early_min ({level['early_min']}) can't be later than "
+                              f"late_jitter_min ({level['late_jitter_min']}); flights that aren't late arrive "
+                              f"between the two")
     if sim["default_delay_level"] not in levels:
         raise ConfigError(f"services.yaml: default_delay_level {sim['default_delay_level']} "
                           f"isn't one of {list(levels)}")
