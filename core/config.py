@@ -155,7 +155,17 @@ def validate_services(services: dict) -> None:
     if not isinstance(levels, dict) or not levels:
         raise ConfigError("services.yaml: the simulation.delay_levels section is missing")
     for name, level in levels.items():
-        _check_section(f"simulation.delay_levels.{name}", level, DELAY_LEVEL_SETTINGS)
+        where = f"simulation.delay_levels.{name}"
+        _check_section(where, level, DELAY_LEVEL_SETTINGS)
+        # Both of these used to load fine: p_late 25 (meant as 25%) made every flight
+        # late, and early_min above late_jitter_min crashed the what-if simulator.
+        if level["p_late"] > 1:
+            raise ConfigError(f"services.yaml: {where}.p_late is the share of flights that arrive late, "
+                              f"from 0 to 1 (0.25 = 25%), got {level['p_late']}")
+        if level["early_min"] > level["late_jitter_min"]:
+            raise ConfigError(f"services.yaml: {where}: early_min ({level['early_min']}) can't be later than "
+                              f"late_jitter_min ({level['late_jitter_min']}); flights that aren't late arrive "
+                              f"between the two")
     if sim["default_delay_level"] not in levels:
         raise ConfigError(f"services.yaml: default_delay_level {sim['default_delay_level']} "
                           f"isn't one of {list(levels)}")
