@@ -99,7 +99,9 @@ concourse to pin individual gates. ORD coordinates in this repo are approximate 
 Choose **Upload CSV** in the sidebar. Required columns: `airline`, `aircraft_type`, `sta`, `std` (local
 time as `HH:MM`, or 12-hour like `8:05 PM` the way Excel often saves it). Optional: `arr_flight`,
 `dep_flight`, `origin`, `destination`, `gate`, `concourse`. Flights without a gate are assigned one, on
-their `concourse` if the row gives one and otherwise on a concourse their airline uses. A flight given a
+their `concourse` if the row gives one and otherwise on a concourse their airline uses (an airline that
+isn't in any concourse's `operators` in `airport.json`, like a typo such as `UAL`, can land on any
+concourse, with a warning). A flight given a
 concourse keeps it, and is skipped if that concourse has no free gate. The airline's concourses are used
 instead, with a warning, when the gate or concourse can't take the flight: it isn't in `airport.json`, or
 it's a widebody on a narrowbody gate or on a concourse with no widebody gates (only C, K and M have them at
