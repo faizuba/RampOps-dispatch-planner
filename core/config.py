@@ -31,6 +31,9 @@ AIRCRAFT_WHOLE_NUMBERS = {
 }
 AIRCRAFT_AMOUNTS = {"fuel_uplift_gal": 0, "catering_units": 0}
 ROSTER_COLUMNS = ["concourse", "shift", "start", "end", "headcount"]
+# Longest roster shift accepted. Anything longer is almost always a typo (04:30-04:00
+# for 04:30-14:00 reads as 23.5 hours, because an end before the start means the next day).
+MAX_SHIFT_HOURS = 16
 SERVICES = ("fueling", "catering")
 
 # Every services.yaml setting the code needs, and its smallest allowed value.
@@ -184,16 +187,36 @@ def validate_services(services: dict) -> None:
                           f"isn't one of {list(levels)}")
 
 
+def shift_problem(start, end) -> str | None:
+    """Why a roster shift from `start` to `end` can't be used, or None if it can.
+
+    An end at or before the start means the shift runs past midnight (22:00-06:00, as in
+    core.staffing._shift_span). So a shift that starts and ends at the same time would
+    quietly count as 24 hours on duty, and 04:30-04:00 as 23.5 hours, making the crew
+    charts look fully covered. Used for crew_roster.csv and the roster editor."""
+    for value in (start, end):
+        try:
+            parse_hhmm(value)
+        except ValueError:
+            return f"shift times should look like HH:MM, got {value!r}"
+    s, e = parse_hhmm(start), parse_hhmm(end)
+    if e <= s:
+        e += 1440
+    if e - s > MAX_SHIFT_HOURS * 60:
+        length = e - s
+        why = "starts and ends at the same time" if length % 1440 == 0 else f"is {length // 60}h{length % 60:02d} long"
+        return (f"shift {start}-{end} {why}; shifts can be at most {MAX_SHIFT_HOURS} hours "
+                f"(an end at or before the start means the next day)")
+    return None
+
+
 def validate_roster(roster: pd.DataFrame, concourse_ids: list[str]) -> None:
     for line, r in enumerate(roster.itertuples(), start=2):  # the header is line 1
         if r.concourse not in concourse_ids:
             raise ConfigError(f"crew_roster.csv line {line}: concourse {r.concourse} isn't in airport.json")
-        for value in (r.start, r.end):
-            try:
-                parse_hhmm(value)
-            except ValueError as exc:
-                raise ConfigError(f"crew_roster.csv line {line}: shift times should look like HH:MM, "
-                                  f"got {value!r}") from exc
+        problem = shift_problem(r.start, r.end)
+        if problem:
+            raise ConfigError(f"crew_roster.csv line {line}: {problem}")
 
 
 def load_aircraft(path: Path) -> pd.DataFrame:

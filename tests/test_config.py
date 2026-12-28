@@ -1,8 +1,9 @@
 import json
+import re
 
 import pytest
 
-from core.config import CONFIG_DIR, load_config
+from core.config import CONFIG_DIR, load_config, shift_problem
 from core.schedule import generate_schedule
 from core.timeutil import fmt_hhmm, parse_flight_time, parse_hhmm
 
@@ -132,6 +133,10 @@ def replace_in(path, old, new):
     ("crew_roster.csv", "B,B-AM,04:30", "Q,B-AM,04:30", r"crew_roster\.csv line 2: .*Q isn't in airport\.json"),
     ("crew_roster.csv", "B,B-AM,04:30", "B,B-AM,early", r"crew_roster\.csv line 2: .*HH:MM"),
     ("crew_roster.csv", "B,B-AM,04:30,13:00,14", "B,B-AM,04:30,13:00,", r"crew_roster\.csv line 2: headcount"),
+    ("crew_roster.csv", "B,B-AM,04:30,13:00", "B,B-AM,04:30,04:30",
+     r"crew_roster\.csv line 2: shift 04:30-04:30 starts and ends at the same time; .*at most 16 hours"),
+    ("crew_roster.csv", "B,B-AM,04:30,13:00", "B,B-AM,04:30,04:00",
+     r"crew_roster\.csv line 2: shift 04:30-04:00 is 23h30 long; .*at most 16 hours"),
 ])
 def test_config_mistakes_name_the_file_and_setting(config_copy, name, old, new, message):
     replace_in(config_copy / name, old, new)
@@ -254,3 +259,23 @@ def test_a_correct_gate_pin_still_moves_the_gate(config_copy):
     edit_airport(config_copy, _pin("B3", [41.9811, -87.9077]))
     gate = load_config(config_copy).gates.set_index("gate").loc["B3"]
     assert (gate["lat"], gate["lon"]) == (41.9811, -87.9077)
+
+
+@pytest.mark.parametrize("start,end", [
+    ("04:30", "13:00"), ("16:00", "24:30"), ("22:00", "06:00"),  # day, evening into the night, overnight
+    ("05:00", "21:00"), ("20:00", "12:00"),  # exactly 16 hours, written both ways
+])
+def test_real_shifts_pass(start, end):
+    assert shift_problem(start, end) is None
+
+
+@pytest.mark.parametrize("start,end,message", [
+    ("04:30", "04:30", r"04:30-04:30 starts and ends at the same time"),
+    ("00:00", "24:00", r"00:00-24:00 starts and ends at the same time"),
+    ("04:30", "04:00", r"04:30-04:00 is 23h30 long"),
+    ("05:00", "21:01", r"05:00-21:01 is 16h01 long"),
+    ("04:30", "early", r"HH:MM, got 'early'"),
+    (None, "13:00", r"HH:MM, got None"),
+])
+def test_shift_problem_explains_impossible_shifts(start, end, message):
+    assert re.search(message, shift_problem(start, end))
