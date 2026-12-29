@@ -1,7 +1,7 @@
 import plotly.graph_objects as go
 import streamlit as st
 
-from core.kpis import by_concourse, delay_causes, export_tables, summarize, zip_tables
+from core.kpis import by_concourse, delay_causes, export_tables, kpi_labels, pushback_labels, summarize, zip_tables
 from core.timeutil import fmt_hhmm
 from ui.state import baseline_scenario, config, crew_coverage, roster, run_sim, schedule_label, turns, what_if_scenario
 from ui.style import series, tidy
@@ -26,8 +26,9 @@ st.caption(f"{schedule_label()} · {k['fuel_trucks']} fuel / {k['catering_trucks
 
 st.subheader("Pushbacks")
 m = st.columns(4)
-m[0].metric("On-time pushback (D0)", f"{k['on_time_pct']:.1f}%", help="Pushback at or before scheduled departure")
-m[1].metric("Within 15 min", f"{k['within_15_pct']:.1f}%")
+pb = pushback_labels(cfg.services)  # names follow the thresholds in services.yaml
+m[0].metric(pb["on_time"], f"{k['on_time_pct']:.1f}%", help=pb["on_time_help"])
+m[1].metric(pb["within"], f"{k['within_15_pct']:.1f}%", help=pb["within_help"])
 m[2].metric("Late pushbacks", f"{k['late_flights']} of {k['flights']}")
 m[3].metric("Avg delay when late", f"{k['avg_delay_min']:.0f} min")
 
@@ -84,7 +85,7 @@ st.subheader("Export")
 st.caption("Flat CSV tables with times in minutes after midnight plus an `_hhmm` text column. Load them into "
            "Power BI (Get data → Folder) or Excel; `turn_id`, `job_id` and `truck` join the tables.")
 cov = crew_coverage(cfg.fingerprint, turns(), roster(), 30, "concourse")
-tables = export_tables(sim, cov)
+tables = export_tables(sim, cov, labels=kpi_labels(cfg.services))
 st.download_button("Download all tables (.zip)", zip_tables(tables), "rampops_export.zip", "application/zip",
                    type="primary")
 cols = st.columns(3)

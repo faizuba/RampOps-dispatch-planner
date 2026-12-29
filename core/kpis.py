@@ -72,6 +72,40 @@ KPI_LABELS = {
 }
 
 
+def _min(n) -> str:
+    """5 -> '5', 2.5 -> '2.5': thresholds are usually whole minutes."""
+    return f"{float(n):g}"
+
+
+def pushback_labels(services: dict) -> dict[str, str]:
+    """Short names and help text for the two pushback KPIs, from the thresholds in
+    services.yaml (turnaround.on_time_threshold_min and d15_threshold_min), so a
+    changed threshold changes the label too: on_time, on_time_help, within, within_help.
+
+    Airlines name on-time by how many minutes after STD still count: D0 means at or
+    before STD, D5 means up to 5 minutes late."""
+    ta = services["turnaround"]
+    on, d15 = _min(ta["on_time_threshold_min"]), _min(ta["d15_threshold_min"])
+    return {
+        "on_time": f"On-time pushback (D{on})",
+        "on_time_help": ("Pushback at or before scheduled departure" if float(on) == 0
+                         else f"Pushback no more than {on} min after scheduled departure"),
+        "within": f"Within {d15} min",
+        "within_help": f"Pushback no more than {d15} min after scheduled departure",
+    }
+
+
+def kpi_labels(services: dict | None = None) -> dict[str, str]:
+    """KPI_LABELS, with the pushback thresholds from services.yaml in the two
+    pushback labels. Without services, the defaults (D0, 15 min)."""
+    labels = dict(KPI_LABELS)
+    if services is not None:
+        d15 = _min(services["turnaround"]["d15_threshold_min"])
+        labels["on_time_pct"] = f"{pushback_labels(services)['on_time']} %"
+        labels["within_15_pct"] = f"Pushback within {d15} min %"
+    return labels
+
+
 def delay_causes(sim: SimResult) -> pd.DataFrame:
     """Late flights by the constraint that held them up: cause, flights and
     delay_min (their total departure delay), biggest delay first. Each late
@@ -118,8 +152,11 @@ def _clock_cols(df: pd.DataFrame, cols: list[str]) -> pd.DataFrame:
     return df
 
 
-def export_tables(sim: SimResult, coverage: pd.DataFrame | None = None) -> dict[str, pd.DataFrame]:
-    """Flat tables with one fact per row; each has both minutes and HH:MM."""
+def export_tables(sim: SimResult, coverage: pd.DataFrame | None = None,
+                  labels: dict[str, str] | None = None) -> dict[str, pd.DataFrame]:
+    """Flat tables with one fact per row; each has both minutes and HH:MM.
+    `labels` names the KPIs in kpi_summary (default KPI_LABELS; pass kpi_labels(cfg.services))."""
+    labels = labels or KPI_LABELS
     flights = _clock_cols(sim.flights, ["sta", "std", "act_arr", "block_in", "pushback",
                                         "fuel_end", "catering_end", "crew_ready"])
     jobs = pd.concat([sim.fuel.jobs, sim.catering.jobs], ignore_index=True)
@@ -128,7 +165,7 @@ def export_tables(sim: SimResult, coverage: pd.DataFrame | None = None) -> dict[
     stops = _clock_cols(stops, ["depart", "arrive", "start", "end"])
     trucks = pd.concat([sim.fuel.trucks, sim.catering.trucks], ignore_index=True)
     kpi = summarize(sim)
-    kpi_df = pd.DataFrame([{"kpi": k, "label": KPI_LABELS.get(k, k), "value": round(float(v), 2)}
+    kpi_df = pd.DataFrame([{"kpi": k, "label": labels.get(k, k), "value": round(float(v), 2)}
                            for k, v in kpi.items()])
     sc = sim.scenario.as_dict()
     scenario_df = pd.DataFrame([{"setting": k, "value": str(v)} for k, v in sc.items()])
@@ -159,15 +196,16 @@ def zip_tables(tables: dict[str, pd.DataFrame]) -> bytes:
     return buf.getvalue()
 
 
-def compare(base: dict, scen: dict) -> pd.DataFrame:
+def compare(base: dict, scen: dict, labels: dict[str, str] | None = None) -> pd.DataFrame:
     """Two summarize() results side by side: kpi (its label), baseline,
     scenario and change (scenario - baseline), in KPI_LABELS order. KPIs
-    missing from either side are left out."""
+    missing from either side are left out. `labels` as in export_tables."""
+    labels = labels or KPI_LABELS
     rows = []
-    for k in KPI_LABELS:
+    for k in labels:
         b, s = base.get(k), scen.get(k)
         if b is None or s is None:
             continue
-        rows.append({"kpi": KPI_LABELS[k], "baseline": float(b), "scenario": float(s),
+        rows.append({"kpi": labels[k], "baseline": float(b), "scenario": float(s),
                      "change": float(s) - float(b)})
     return pd.DataFrame(rows)

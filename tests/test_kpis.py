@@ -6,7 +6,18 @@ import zipfile
 import pandas as pd
 import pytest
 
-from core.kpis import KPI_LABELS, by_concourse, compare, delay_causes, export_tables, hourly_otp, summarize, zip_tables
+from core.kpis import (
+    KPI_LABELS,
+    by_concourse,
+    compare,
+    delay_causes,
+    export_tables,
+    hourly_otp,
+    kpi_labels,
+    pushback_labels,
+    summarize,
+    zip_tables,
+)
 from core.simulation import CAUSE_ON_TIME, Scenario, simulate
 from core.staffing import coverage
 
@@ -79,3 +90,37 @@ def test_export_has_on_time_by_concourse(sim):
     assert conc["flights"].sum() == len(f)
     for name, group in f.groupby("concourse"):
         assert conc.loc[name, "on_time_pct"] == pytest.approx(100 * group["on_time"].mean())
+
+
+def _services_with(cfg, on_time, d15):
+    """cfg.services with other pushback thresholds (a deep-enough copy; cfg itself is shared)."""
+    services = dict(cfg.services)
+    services["turnaround"] = {**cfg.services["turnaround"], "on_time_threshold_min": on_time, "d15_threshold_min": d15}
+    return services
+
+
+def test_labels_name_the_configured_thresholds(cfg):
+    # services.yaml ships with D0 and 15 minutes, which is what the fixed labels said
+    assert kpi_labels(cfg.services) == KPI_LABELS
+    assert pushback_labels(cfg.services)["on_time_help"] == "Pushback at or before scheduled departure"
+
+    labels = kpi_labels(_services_with(cfg, 5, 20))
+    assert labels["on_time_pct"] == "On-time pushback (D5) %"
+    assert labels["within_15_pct"] == "Pushback within 20 min %"
+    assert labels.keys() == KPI_LABELS.keys()
+    p = pushback_labels(_services_with(cfg, 2.5, 15))
+    assert p["on_time"] == "On-time pushback (D2.5)"
+    assert p["on_time_help"] == "Pushback no more than 2.5 min after scheduled departure"
+    assert p["within"] == "Within 15 min"
+
+
+def test_export_and_compare_use_the_labels_they_are_given(cfg, sim):
+    labels = kpi_labels(_services_with(cfg, 5, 20))
+    kpis = export_tables(sim, labels=labels)["kpi_summary"].set_index("kpi")["label"]
+    assert kpis["on_time_pct"] == "On-time pushback (D5) %"
+    assert kpis["within_15_pct"] == "Pushback within 20 min %"
+    k = summarize(sim)
+    assert "On-time pushback (D5) %" in set(compare(k, k, labels=labels)["kpi"])
+    # without labels, both keep the defaults
+    assert export_tables(sim)["kpi_summary"].set_index("kpi").loc["on_time_pct", "label"] == KPI_LABELS["on_time_pct"]
+    assert KPI_LABELS["on_time_pct"] in set(compare(k, k)["kpi"])
