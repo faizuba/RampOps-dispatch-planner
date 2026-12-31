@@ -179,6 +179,54 @@ def test_upload_says_when_an_airline_has_no_widebody_gates_at_all(cfg):
     assert res.warnings == ["line 3: no widebody gates on E, skipped"]
 
 
+UNLISTED = ("isn't an operator on any concourse in airport.json, so its gate can be on any concourse; "
+            "add it to a concourse's operators to keep it where it parks")
+
+
+def test_upload_warns_about_airlines_no_concourse_lists(cfg):
+    csv = (
+        "airline,aircraft_type,sta,std,arr_flight\n"
+        "UAL,B738,09:00,10:00,X1\n"      # typo for UA: still gets a gate, with a warning
+        "AS,B738,09:00,10:00,X2\n"       # a carrier airport.json doesn't list
+        "UA,B738,09:00,10:00,X3\n"       # listed: no warning
+        "ual,B738,11:00,12:00,X4\n"      # read as UAL, so warned about on its own line too
+    )
+    res = load_schedule_csv(csv, cfg)
+    assert set(res.turns["arr_flight"]) == {"X1", "X2", "X3", "X4"}
+    assert res.turns.set_index("arr_flight").loc["X3", "concourse"] in {"B", "C", "E", "F"}
+    assert res.warnings == [f"line 2: airline UAL {UNLISTED}", f"line 3: airline AS {UNLISTED}",
+                            f"line 5: airline UAL {UNLISTED}"]
+
+
+def test_upload_keeps_a_given_gate_for_an_unlisted_airline_without_a_warning(cfg):
+    # The airline only matters when a gate has to be picked for it.
+    res = load_schedule_csv("airline,aircraft_type,sta,std,gate\nAS,B738,09:00,10:00,G3\n", cfg)
+    assert res.turns.loc[0, "gate"] == "G3"
+    assert res.warnings == []
+
+
+def test_upload_warns_about_an_unlisted_airline_when_its_gate_or_concourse_cant_be_used(cfg):
+    csv = (
+        "airline,aircraft_type,sta,std,arr_flight,gate,concourse\n"
+        "AS,B738,09:00,10:00,X1,Z9,\n"       # unknown gate
+        "AS,B738,09:00,10:00,X2,,Q\n"        # unknown concourse
+        "AS,B789,09:00,11:00,X3,,B\n"        # widebody on a concourse with no widebody gates
+        "AS,B789,09:00,11:00,X4,B5,\n"       # widebody on a narrowbody gate
+    )
+    res = load_schedule_csv(csv, cfg)
+    assert res.warnings == [
+        "line 2: gate Z9 not in airport.json, assigning one", f"line 2: airline AS {UNLISTED}",
+        "line 3: concourse Q not in airport.json, assigning one", f"line 3: airline AS {UNLISTED}",
+        "line 4: concourse B has no widebody gates, so it can't take a B789; assigning one",
+        f"line 4: airline AS {UNLISTED}",
+        "line 5: gate B5 is not a widebody gate, so it can't take a B789; assigning one",
+        f"line 5: airline AS {UNLISTED}",
+    ]
+    wide = set(cfg.gates.loc[cfg.gates["widebody"], "gate"])
+    t = res.turns.set_index("arr_flight")
+    assert t.loc["X3", "gate"] in wide and t.loc["X4", "gate"] in wide
+
+
 def test_upload_requires_core_columns(cfg):
     with pytest.raises(ValueError, match="missing required columns"):
         load_schedule_csv("airline,sta\nUA,08:00\n", cfg)

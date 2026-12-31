@@ -227,6 +227,17 @@ def load_schedule_csv(data: bytes | str, cfg: Config) -> LoadResult:
     book = GateBook(cfg, buffer)
     gate_lookup = cfg.gates.set_index("gate")
     wide_concourses = set(cfg.gates.loc[cfg.gates["widebody"], "concourse"])
+    operators = {op["airline"] for c in cfg.concourses for op in c["operators"]}
+
+    def by_airline(airline: str, line: int) -> list[str]:
+        """The airline's concourses. An airline no concourse lists (a typo like UAL, or a
+        carrier airport.json doesn't have) could get a gate anywhere, so say so."""
+        if airline not in operators:
+            warnings.append(f"line {line}: airline {airline} isn't an operator on any concourse in "
+                            f"airport.json, so its gate can be on any concourse; add it to a concourse's "
+                            f"operators to keep it where it parks")
+        return concourses_for_airline(cfg, airline)
+
     rows, pending = [], []
     first_line: dict[str, int] = {}  # flight number -> line it first appeared on
     for i, r in raw.iterrows():
@@ -297,22 +308,22 @@ def load_schedule_csv(data: bytes | str, cfg: Config) -> LoadResult:
                             f"{ac_type}; assigning one")
             # Same concourse first, then the airline's others (B has no widebody gates at all).
             own = gate_lookup.loc[gate, "concourse"]
-            row["_concourses"] = list(dict.fromkeys([own, *concourses_for_airline(cfg, airline)]))
+            row["_concourses"] = list(dict.fromkeys([own, *by_airline(airline, line)]))
             pending.append(row)
         else:
             if gate:
                 warnings.append(f"line {line}: gate {gate} not in airport.json, assigning one")
             conc = r["concourse"] if pd.notna(r["concourse"]) else None
             if conc is None:
-                row["_concourses"] = concourses_for_airline(cfg, airline)
+                row["_concourses"] = by_airline(airline, line)
             elif conc not in cfg.concourse_ids:
                 warnings.append(f"line {line}: concourse {conc} not in airport.json, assigning one")
-                row["_concourses"] = concourses_for_airline(cfg, airline)
+                row["_concourses"] = by_airline(airline, line)
             elif row["category"] == "widebody" and conc not in wide_concourses:
                 # Same reason as a narrowbody gate above: nowhere on that concourse fits it.
                 warnings.append(f"line {line}: concourse {conc} has no widebody gates, so it can't "
                                 f"take a {ac_type}; assigning one")
-                row["_concourses"] = concourses_for_airline(cfg, airline)
+                row["_concourses"] = by_airline(airline, line)
             else:
                 row["_concourses"] = [conc]  # as given, even if that means no free gate
             pending.append(row)
