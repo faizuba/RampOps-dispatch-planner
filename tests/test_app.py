@@ -113,6 +113,21 @@ def test_roster_edits_survive_leaving_the_page(fresh_app):
     assert set(at.session_state["roster"]["headcount"]) == {3}
 
 
+def test_roster_editor_ignores_impossible_shifts(fresh_app):
+    at = fresh_app
+    open_page(at, STAFFING)
+    # AppTest can't type into the table, so store what the edit would leave: the first
+    # shift ending when it starts, which would otherwise count as 24 hours on duty.
+    edited = at.session_state["roster_draft"].copy()
+    edited.loc[0, "end"] = edited.loc[0, "start"]
+    at.session_state["roster_draft"] = edited
+    open_page(at, KPIS)
+    open_page(at, STAFFING)
+    errors = [e.value for e in at.error]
+    assert any(edited.loc[0, "shift"] in e and "starts and ends at the same time" in e for e in errors), errors
+    assert len(at.session_state["roster"]) == len(edited) - 1
+
+
 def test_staffing_page_has_no_stray_output(fresh_app):
     # Streamlit prints any bare expression in a page script, such as `270` `780`.
     at = fresh_app

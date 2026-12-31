@@ -92,7 +92,7 @@ needed. If a file has a mistake, the app says which file and setting instead of 
 | `config/airport.json` | Concourses (gates, widebody gates, operators and fleet mix), service-road nodes and edges, depot locations, ramp speed, traffic profile by hour |
 | `config/aircraft.csv` | Per aircraft type: seats, fuel uplift, hydrant or truck, catering load, crew size, minimum turn, service and bag-handling times |
 | `config/services.yaml` | Truck fleet sizes and capacities, reload times, service windows, overtime call-in time, on-time threshold, optimizer settings, delay levels, lightning defaults |
-| `config/crew_roster.csv` | Shifts per concourse: start, end, headcount |
+| `config/crew_roster.csv` | Shifts per concourse: start, end, headcount. An end at or before the start runs into the next day (22:00–06:00); a shift that starts and ends at the same time, or runs over 16 hours, is refused as a likely typo, here and in the roster editor |
 
 Gate coordinates are spread evenly along each concourse's `start`→`end` line; add a `gate_coords` map to a
 concourse to pin individual gates. ORD coordinates in this repo are approximate and for illustration.

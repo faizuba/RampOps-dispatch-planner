@@ -2,8 +2,9 @@ import numpy as np
 import plotly.graph_objects as go
 import streamlit as st
 
+from core.config import shift_problem
 from core.staffing import coverage_gaps, roster_hours, short_staffed, suggest_roster
-from core.timeutil import fmt_hhmm, parse_hhmm
+from core.timeutil import fmt_hhmm
 from ui.state import (
     config,
     crew_coverage,
@@ -47,17 +48,16 @@ set_roster_draft(edited)
 problems, keep = [], []
 clean = edited.dropna(subset=["concourse", "start", "end", "headcount"]).copy()
 for r in clean.itertuples():
-    try:
-        # One call per line: Streamlit prints a bare tuple onto the page.
-        parse_hhmm(r.start)
-        parse_hhmm(r.end)
-        keep.append(True)
-    except ValueError:
-        problems.append(f"shift {r.shift}: can't read {r.start}–{r.end}")
-        keep.append(False)
+    # The same check as crew_roster.csv: readable times, and no shift of 0 or 16+ hours
+    # (an end at or before the start means the next day, so 04:30-04:30 would be 24 hours).
+    problem = shift_problem(r.start, r.end)
+    if problem:
+        name = r.shift if isinstance(r.shift, str) and r.shift.strip() else f"on concourse {r.concourse}"
+        problems.append(f"{name}: {problem}")
+    keep.append(problem is None)
 clean = clean[keep]
 if problems:
-    left.error("Ignored rows with bad times: " + "; ".join(problems))
+    left.error("Ignored these rows: " + "; ".join(problems))
 clean["headcount"] = clean["headcount"].astype(int)
 set_roster(clean)
 
