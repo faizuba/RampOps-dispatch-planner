@@ -54,8 +54,17 @@ def _shift_span(start, end) -> tuple[int, int]:
     return s, e
 
 
+# The roster repeats every day. Besides today's run of a shift, the arrays can also hold
+# yesterday's (a shift past midnight is still on duty when the day starts) and tomorrow's
+# (an early shift starts before 06:00 the next morning, where the arrays end).
+DAY_OFFSETS = (-1440, 0, 1440)
+
+
 def minute_supply(roster: pd.DataFrame, groups: list[str], pct: float = 100.0) -> dict[str, np.ndarray]:
-    """Scheduled crew on duty at each minute, per concourse."""
+    """Scheduled crew on duty at each minute, per concourse.
+
+    Counts every run of each shift that falls in the arrays, so a 22:00-06:00 night
+    shift is on duty 00:00-06:00 (yesterday's run) and from 22:00 on (today's)."""
     out = {g: np.zeros(HORIZON_MIN, dtype=int) for g in groups}
     for r in roster.itertuples():
         g = str(r.concourse)
@@ -63,7 +72,10 @@ def minute_supply(roster: pd.DataFrame, groups: list[str], pct: float = 100.0) -
             continue
         s, e = _shift_span(r.start, r.end)
         head = int(math.floor(int(r.headcount) * pct / 100.0 + 1e-9))
-        out[g][max(0, s):min(HORIZON_MIN, e)] += head
+        for offset in DAY_OFFSETS:
+            a, b = max(0, s + offset), min(HORIZON_MIN, e + offset)
+            if a < b:  # check first: a negative end would slice from the far end of the array
+                out[g][a:b] += head
     return out
 
 
