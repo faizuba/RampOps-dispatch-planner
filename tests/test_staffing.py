@@ -4,6 +4,7 @@ import pytest
 
 from core.schedule import generate_schedule
 from core.staffing import (
+    _covers,
     coverage,
     coverage_gaps,
     crew_tasks,
@@ -86,6 +87,36 @@ def test_generated_day_coverage_is_unchanged_by_overnight_runs(cfg, turns):
     demand = minute_demand(crew_tasks(turns, cfg))
     assert all(d[:30].sum() == 0 and d[1710:].sum() == 0 for d in demand.values())
     assert (gaps["start"] >= 30).all()
+
+
+def test_covers_matches_minute_supply():
+    # The roster suggestion and the supply arrays must agree on when a shift is on duty.
+    assert _covers(990, 510, 0, 15) and _covers(990, 510, 45, 15)           # 16:30 + 8.5 h: until 01:00
+    assert not _covers(990, 510, 60, 15) and not _covers(990, 510, 50, 15)  # 01:00, and a slot past the end
+    assert _covers(990, 510, 990, 15) and _covers(990, 510, 1485, 15)       # today's run
+    assert not _covers(240, 510, 225, 15)                                  # before a 04:00 start
+    assert _covers(240, 510, 1440 + 240, 15)                               # tomorrow's 04:00 run
+    for start, length in [(240, 510), (990, 510), (1320, 480)]:
+        roster = pd.DataFrame([{"concourse": "B", "shift": "s", "start": _hhmm(start),
+                                "end": _hhmm((start + length) % 1440), "headcount": 1}])
+        on = minute_supply(roster, ["B"])["B"]
+        for slot in range(0, 1800 - 15, 15):
+            assert _covers(start, length, slot, 15) == bool(on[slot:slot + 15].min()), (start, slot)
+
+
+def _hhmm(m: int) -> str:
+    return f"{m // 60:02d}:{m % 60:02d}"
+
+
+def test_suggested_roster_uses_a_late_shift_for_an_early_arrival(cfg):
+    # A 00:40 arrival needs crew from 00:20 this morning. Shifts may start up to 16:30, and
+    # 16:30 + 8.5 h runs to 01:00, so yesterday's run covers it: before this, that slot
+    # counted as uncoverable and coverage_gaps reported it short.
+    turns = pd.DataFrame([{"turn_id": "T1", "concourse": "B", "gate": "B1", "aircraft_type": "B738",
+                           "sta": 40, "std": 720}])
+    sug = suggest_roster(turns, cfg, time_limit_s=5)
+    assert coverage_gaps(turns, sug, cfg).empty
+    assert "16:30" in set(sug["start"])
 
 
 def test_suggested_roster_covers_every_minute(cfg, turns):

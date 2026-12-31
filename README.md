@@ -54,11 +54,14 @@ with a best-fit rule that never double-books a gate.
 
 **Ramp crew.** Each turn needs a crew (3 to 8 agents by aircraft type) to meet the aircraft and unload bags,
 and again to load bags and push back. Demand is computed minute by minute per concourse and compared with
-the rostered shifts.
+the rostered shifts. The roster repeats every day, so a shift that runs past midnight (a 22:00–06:00 night
+shift, or the default 16:00–24:30) is also on duty from 00:00 until it ends, at the start of the day.
 
 **Roster suggestion.** For each concourse, a CP-SAT integer program picks how many agents start at each
 allowed shift start so that every 15-minute slot those shifts can reach is covered at peak, minimizing
-total headcount. The app lists any times the roster leaves short, such as late flights with short shifts.
+total headcount. A late shift counts for the early hours it reaches too, so a 16:30 start of 8.5 hours
+covers a 00:40 arrival. The app lists any times the roster leaves short, such as late flights with short
+shifts.
 
 **Truck dispatch.** Every flight that needs fuel or catering becomes a job with a time window: it can start
 a few minutes after block-in and must finish a set time before departure. Fuel trucks carry 10,000 gal and
