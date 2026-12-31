@@ -118,6 +118,11 @@ The KPIs page exports a zip of flat tables: `flights`, `truck_jobs`, `truck_stop
 `kpi_summary` and `scenario`. Times are minutes after midnight plus an `_hhmm` text column. In Power BI use
 **Get data → Folder** on the unzipped folder; `turn_id`, `job_id` and `truck` join the tables.
 
+The on-time KPIs are named after the thresholds in `services.yaml` (`turnaround.on_time_threshold_min` and
+`d15_threshold_min`): set the first to 5 and the KPIs page, the what-if comparison and `kpi_summary` say
+"On-time pushback (D5)". The `kpi` column in `kpi_summary` (`on_time_pct`, `within_15_pct`) never changes, so
+reports built on it keep working.
+
 ## Deploy to Streamlit Community Cloud
 
 1. Push this repo to GitHub.

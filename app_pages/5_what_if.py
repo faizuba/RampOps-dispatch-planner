@@ -1,7 +1,7 @@
 import plotly.graph_objects as go
 import streamlit as st
 
-from core.kpis import compare, delay_causes, hourly_otp, summarize
+from core.kpis import compare, delay_causes, hourly_otp, kpi_labels, pushback_labels, summarize
 from core.simulation import CAUSES
 from core.timeutil import fmt_hhmm
 from ui.state import (
@@ -56,8 +56,11 @@ res = run_sim(scen)
 kb, ks = summarize(base), summarize(res)
 
 m = st.columns(5)
-m[0].metric("On-time pushback (D0)", f"{ks['on_time_pct']:.1f}%", f"{ks['on_time_pct'] - kb['on_time_pct']:+.1f} pts")
-m[1].metric("Within 15 min", f"{ks['within_15_pct']:.1f}%", f"{ks['within_15_pct'] - kb['within_15_pct']:+.1f} pts")
+pb = pushback_labels(cfg.services)  # names follow the thresholds in services.yaml
+m[0].metric(pb["on_time"], f"{ks['on_time_pct']:.1f}%", f"{ks['on_time_pct'] - kb['on_time_pct']:+.1f} pts",
+            help=pb["on_time_help"])
+m[1].metric(pb["within"], f"{ks['within_15_pct']:.1f}%", f"{ks['within_15_pct'] - kb['within_15_pct']:+.1f} pts",
+            help=pb["within_help"])
 m[2].metric("Late pushbacks", ks["late_flights"], f"{ks['late_flights'] - kb['late_flights']:+d}",
             delta_color="inverse")
 m[3].metric("Total delay", f"{ks['total_delay_min'] / 60:,.1f} h",
@@ -103,7 +106,7 @@ bars.update_yaxes(autorange="reversed")
 bars.update_xaxes(title="Departure delay (hours)")
 c1.plotly_chart(tidy(bars, 340, title="Where the delay comes from"), width="stretch")
 
-cmp = compare(kb, ks)
+cmp = compare(kb, ks, labels=kpi_labels(cfg.services))
 cmp = cmp[~cmp["kpi"].isin(["Fuel trucks", "Catering trucks"])]
 c2.markdown("**Baseline vs. scenario**")
 c2.dataframe(cmp, hide_index=True, width="stretch", height=310, column_config={
