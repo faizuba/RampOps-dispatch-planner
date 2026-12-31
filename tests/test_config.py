@@ -255,6 +255,72 @@ def test_airport_mistakes_name_the_concourse_and_gate(config_copy, change, messa
         load_config(config_copy)
 
 
+def _set(key, value):
+    return lambda airport: airport.__setitem__(key, value)
+
+
+def _concourse_b(key, value):
+    return lambda airport: airport["concourses"][0].__setitem__(key, value)
+
+
+def _road_node(key, value):
+    def change(airport):
+        if value is None:
+            airport["road_nodes"]["RAMP_BC"].pop(key)
+        else:
+            airport["road_nodes"]["RAMP_BC"][key] = value
+    return change
+
+
+SPEED = r"ramp_speed_mph should be a number of mph from 1 to 60"
+
+
+@pytest.mark.parametrize("change,message", [
+    # 0 used to load and then divide by zero on the first drive time; -15 gave negative drives.
+    (_set("ramp_speed_mph", 0), SPEED + ", got 0"),
+    (_set("ramp_speed_mph", -15), SPEED),
+    (_set("ramp_speed_mph", 150), SPEED),
+    (_set("ramp_speed_mph", True), SPEED + ", got True"),
+    (_set("ramp_speed_mph", "fast"), SPEED + ", got 'fast'"),
+    (_set("center", None), r"center should be \[lat, lon\]"),
+    # A swapped [lon, lat] used to load: B1 to C1 became a 37,894-minute drive.
+    (_concourse_b("start", [-87.9045, 41.98]), r"concourse B: start \[-87\.9045, 41\.98\] is 14,822 km "
+                                                r"from the airport's center .*not \[lon, lat\]"),
+    (_concourse_b("end", [41.98]), r"concourse B: end should be \[lat, lon\] .*got \[41\.98\]"),
+    (_concourse_b("start", "41.98, -87.9045"), r"concourse B: start should be \[lat, lon\]"),
+    (_concourse_b("start", [141.98, -87.9045]), r"concourse B: start .* isn't a place on Earth"),
+    (_road_node("lat", None), r'road node RAMP_BC needs "lat" and "lon" numbers.*got lat None'),
+    (_road_node("lat", "41.97"), r"road node RAMP_BC needs \"lat\" and \"lon\" numbers.*got lat '41\.97'"),
+    (_road_node("lon", 87.9085), r"road node RAMP_BC \[41\.\d+, 87\.9085\] is [\d,]+ km from the airport's center"),
+    (lambda airport: airport["road_edges"].append(["RAMP_BC"]), r"road edge \['RAMP_BC'\] should name two road nodes"),
+    (lambda airport: airport["road_edges"].append(["RAMP_BC", "RAMP_ZZ"]), r"unknown road node 'RAMP_ZZ'"),
+    (_pin("B3", [41.98, 87.905]), r"gate_coords for B3 \[41\.98, 87\.905\] is [\d,]+ km from the airport's center"),
+])
+def test_airfield_mistakes_name_the_setting(config_copy, change, message):
+    edit_airport(config_copy, change)
+    with pytest.raises(ValueError, match=message):
+        load_config(config_copy)
+
+
+def test_shipped_airfield_is_well_inside_the_limits(cfg):
+    # The checks above must never trip on the real ORD file: its farthest point is ~1.6 km out.
+    from core.config import MAX_KM_FROM_CENTER
+    from core.geo import haversine_m
+    center = cfg.airport["center"]
+    points = [(n["lat"], n["lon"]) for n in cfg.airport["road_nodes"].values()]
+    points += [tuple(c[end]) for c in cfg.airport["concourses"] for end in ("start", "end")]
+    farthest = max(haversine_m(*center, *p) for p in points) / 1000
+    assert farthest < MAX_KM_FROM_CENTER / 5
+    assert cfg.airfield.drive_min("B1", "C1") > 0
+
+
+def test_ramp_speed_may_be_a_decimal_or_left_out(config_copy):
+    edit_airport(config_copy, _set("ramp_speed_mph", 12.5))
+    slow = load_config(config_copy).airfield.drive_min("B1", "E1")
+    edit_airport(config_copy, lambda airport: airport.pop("ramp_speed_mph"))   # default: 15 mph
+    assert load_config(config_copy).airfield.drive_min("B1", "E1") == pytest.approx(slow * 12.5 / 15)
+
+
 def test_a_correct_gate_pin_still_moves_the_gate(config_copy):
     edit_airport(config_copy, _pin("B3", [41.9811, -87.9077]))
     gate = load_config(config_copy).gates.set_index("gate").loc["B3"]

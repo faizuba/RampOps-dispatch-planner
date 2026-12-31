@@ -11,7 +11,7 @@ from pathlib import Path
 import pandas as pd
 import yaml
 
-from .geo import MPH_TO_M_PER_MIN, Airfield, layout_gates
+from .geo import MPH_TO_M_PER_MIN, Airfield, haversine_m, layout_gates
 from .timeutil import parse_hhmm
 
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
@@ -273,7 +273,70 @@ def _is_lat_lon(value) -> bool:
             and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in value))
 
 
+def _is_number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+# Everything on the airfield sits within a few km of airport.json's "center" (ORD's fuel farm
+# is the farthest, 1.6 km out). A point farther than this is a typo in the degrees or a
+# [lon, lat] written the wrong way round, which used to load and give truck drives of days.
+MAX_KM_FROM_CENTER = 20
+# Ramp speed (mph) that drive times are worked out with. 0 divided by zero on the first
+# drive time, and a negative speed gave negative drive times.
+RAMP_SPEED_MPH = (1, 60)
+
+
+def _check_point(where: str, value, center=None) -> None:
+    """A [lat, lon] pair in airport.json: two numbers, on the globe, and near the airport."""
+    if not _is_lat_lon(value):
+        raise ConfigError(f"airport.json: {where} should be [lat, lon] like [41.98, -87.905], got {value!r}")
+    lat, lon = value
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        raise ConfigError(f"airport.json: {where} {list(value)} isn't a place on Earth "
+                          f"(latitude goes to ±90, longitude to ±180); is it [lat, lon]?")
+    if center is not None:
+        km = haversine_m(center[0], center[1], lat, lon) / 1000
+        if km > MAX_KM_FROM_CENTER:
+            raise ConfigError(f"airport.json: {where} {list(value)} is {km:,.0f} km from the airport's "
+                              f"center {list(center)}; check the numbers, and that it's [lat, lon], not [lon, lat]")
+
+
+def validate_airfield(airport: dict) -> None:
+    """Coordinates, road edges and ramp speed: the numbers drive times are worked out from.
+    Mistakes here used to show up as Python's own words ("not enough values to unpack"),
+    a ZeroDivisionError on the first drive time, or silently wrong drive times."""
+    _check_point("center", airport.get("center"))
+    center = airport["center"]
+    speed = airport.get("ramp_speed_mph", 15)
+    low, high = RAMP_SPEED_MPH
+    if not _is_number(speed) or not low <= speed <= high:
+        raise ConfigError(f"airport.json: ramp_speed_mph should be a number of mph from {low} to {high}, "
+                          f"got {speed!r}")
+    nodes = airport["road_nodes"]
+    for node_id, node in nodes.items():
+        where = f"road node {node_id}"
+        if not isinstance(node, dict):
+            raise ConfigError(f"airport.json: {where} should look like "
+                              f'{{"name": "...", "lat": 41.98, "lon": -87.905}}, got {node!r}')
+        lat, lon = node.get("lat"), node.get("lon")
+        if not (_is_number(lat) and _is_number(lon)):
+            raise ConfigError(f'airport.json: {where} needs "lat" and "lon" numbers, like '
+                              f'"lat": 41.98, "lon": -87.905; got lat {lat!r}, lon {lon!r}')
+        _check_point(where, [lat, lon], center)
+    for edge in airport["road_edges"]:
+        if not (isinstance(edge, (list, tuple)) and len(edge) == 2):
+            raise ConfigError(f"airport.json: road edge {edge!r} should name two road nodes, "
+                              f'like ["SR_SW", "SR_W"]')
+        for node_id in edge:
+            if node_id not in nodes:
+                raise ConfigError(f"airport.json: road edge {edge[0]}-{edge[1]}: unknown road node {node_id!r}")
+    for c in airport["concourses"]:
+        for end in ("start", "end"):
+            _check_point(f"concourse {c.get('id')}: {end}", c.get(end), center)
+
+
 def validate(airport: dict, aircraft: pd.DataFrame, services: dict) -> None:
+    validate_airfield(airport)
     nodes = airport["road_nodes"]
     gates_seen: set[str] = set()
     ids_seen: set[str] = set()
@@ -296,9 +359,7 @@ def validate(airport: dict, aircraft: pd.DataFrame, services: dict) -> None:
             if g not in c["gates"]:
                 raise ConfigError(f"airport.json: concourse {c['id']}: gate_coords has gate {g}, "
                                   f"which isn't in its gate list")
-            if not _is_lat_lon(coords):
-                raise ConfigError(f"airport.json: concourse {c['id']}: gate_coords for {g} should be "
-                                  f"[lat, lon] like [41.98, -87.905], got {coords!r}")
+            _check_point(f"concourse {c['id']}: gate_coords for {g}", coords, airport["center"])
         for op in c["operators"]:
             for t in op["fleet"]:
                 if t not in aircraft.index:

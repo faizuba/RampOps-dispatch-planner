@@ -96,6 +96,9 @@ needed. If a file has a mistake, the app says which file and setting instead of 
 
 Gate coordinates are spread evenly along each concourse's `start`→`end` line; add a `gate_coords` map to a
 concourse to pin individual gates. ORD coordinates in this repo are approximate and for illustration.
+Every coordinate (`center`, concourse `start`/`end`, road nodes, `gate_coords`) is `[lat, lon]` and must sit
+within 20 km of `center`, so a pair written `[lon, lat]` is caught when the file loads. `ramp_speed_mph`
+(default 15) can be 1 to 60.
 
 ## Uploading real flights
 
