@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 from .config import Config
-from .timeutil import parse_flight_time
+from .timeutil import fmt_hhmm, parse_flight_time
 
 TURN_COLUMNS = [
     "turn_id", "airline", "arr_flight", "dep_flight", "origin", "destination",
@@ -44,14 +44,21 @@ class GateBook:
             c: cfg.gates[cfg.gates["concourse"] == c] for c in cfg.concourse_ids
         }
 
-    def is_free(self, gate: str, sta: int, std: int) -> bool:
-        for a, b in self.busy[gate]:
+    def clash(self, gate: str, sta: int, std: int) -> tuple[int, int, str | None] | None:
+        """The first flight already on `gate` that a flight from sta to std would be too
+        close to: they overlap, or leave less than the gate buffer between them. Returned
+        as (sta, std, who), `who` being what book() was told; None if the gate is free."""
+        for a, b, who in self.busy[gate]:
             if sta < b + self.buffer and a < std + self.buffer:
-                return False
-        return True
+                return a, b, who
+        return None
 
-    def book(self, gate: str, sta: int, std: int) -> None:
-        self.busy[gate].append((sta, std))
+    def is_free(self, gate: str, sta: int, std: int) -> bool:
+        return self.clash(gate, sta, std) is None
+
+    def book(self, gate: str, sta: int, std: int, who: str | None = None) -> None:
+        """Put a flight on the gate. `who` names it in clash(), e.g. "line 4 (UA100)"."""
+        self.busy[gate].append((sta, std, who))
 
     def find(self, concourse: str, widebody: bool, sta: int, std: int) -> str | None:
         """Best-fit gate: free, size-compatible, and with the smallest idle gap
@@ -65,7 +72,7 @@ class GateBook:
             for gate in tier["gate"]:
                 if not self.is_free(gate, sta, std):
                     continue
-                prev_end = max((b for a, b in self.busy[gate] if b <= sta), default=-10_000)
+                prev_end = max((b for a, b, _ in self.busy[gate] if b <= sta), default=-10_000)
                 gap = sta - prev_end
                 if best is None or gap < best_gap:
                     best, best_gap = gate, gap
@@ -196,6 +203,19 @@ def template_csv(cfg: Config, n: int = 12, seed: int = 3) -> str:
     return out.to_csv(index=False)
 
 
+def _gate_clash(gate: str, sta: int, std: int, other: tuple[int, int, str | None], buffer: int) -> str:
+    """Why a gate given in the file can't really take this flight, naming the flight
+    already there: "gate C5 overlaps line 2 (UA100), on the gate 08:00-08:50", or, when
+    they don't overlap but are closer than turnaround.gate_buffer_min, how close they are."""
+    a, b, who = other
+    there = f"{who or 'another flight'}, on the gate {fmt_hhmm(a)}-{fmt_hhmm(b)}"
+    if sta < b and a < std:
+        return f"gate {gate} overlaps {there}"
+    gap = sta - b if sta >= b else a - std
+    return (f"gate {gate} leaves only {gap} min between this flight and {there} "
+            f"(services.yaml turnaround.gate_buffer_min is {buffer})")
+
+
 def load_schedule_csv(data: bytes | str, cfg: Config) -> LoadResult:
     """Read an uploaded flight file. Required columns: airline, aircraft_type,
     sta, std (HH:MM, or 12-hour like 8:05 PM). Optional: arr_flight, dep_flight,
@@ -276,7 +296,8 @@ def load_schedule_csv(data: bytes | str, cfg: Config) -> LoadResult:
                             f"a {ac_type} needs to turn; kept, but even arriving on time it pushes back at least "
                             f"{min_turn - (std - sta)} min late")
         # A through flight can keep its number both ways, so only other lines count.
-        for no in dict.fromkeys(n for n in (r["arr_flight"], r["dep_flight"]) if pd.notna(n)):
+        numbers = list(dict.fromkeys(n for n in (r["arr_flight"], r["dep_flight"]) if pd.notna(n)))
+        for no in numbers:
             if no in first_line:
                 warnings.append(f"line {line}: flight {no} is also on line {first_line[no]}; kept both")
             else:
@@ -291,6 +312,8 @@ def load_schedule_csv(data: bytes | str, cfg: Config) -> LoadResult:
             "category": cfg.aircraft.loc[ac_type, "category"],
             "sta": sta, "std": std,
             "_line": line,
+            # How a gate clash warning names this flight: its line, and the flight numbers the file gave.
+            "_who": f"line {line} ({'/'.join(numbers)})" if numbers else f"line {line}",
         }
         gate = str(r["gate"]).strip().upper() if pd.notna(r["gate"]) and str(r["gate"]).strip() else None
         known = gate is not None and gate in gate_lookup.index
@@ -299,9 +322,10 @@ def load_schedule_csv(data: bytes | str, cfg: Config) -> LoadResult:
         if known and not too_small:
             row["gate"] = gate
             row["concourse"] = gate_lookup.loc[gate, "concourse"]
-            if not book.is_free(gate, sta, std):
-                warnings.append(f"line {line}: gate {gate} overlaps another flight; kept as given")
-            book.book(gate, sta, std)
+            other = book.clash(gate, sta, std)
+            if other:
+                warnings.append(f"line {line}: {_gate_clash(gate, sta, std, other, buffer)}; kept as given")
+            book.book(gate, sta, std, row["_who"])
             rows.append(row)
         elif too_small:
             warnings.append(f"line {line}: gate {gate} is not a widebody gate, so it can't take a "
@@ -334,7 +358,7 @@ def load_schedule_csv(data: bytes | str, cfg: Config) -> LoadResult:
         for conc in tried:
             gate = book.find(conc, wide, row["sta"], row["std"])
             if gate:
-                book.book(gate, row["sta"], row["std"])
+                book.book(gate, row["sta"], row["std"], row["_who"])
                 row["gate"], row["concourse"] = gate, conc
                 rows.append(row)
                 break
