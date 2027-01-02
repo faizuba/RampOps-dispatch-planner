@@ -268,6 +268,58 @@ def test_upload_warns_about_repeated_flight_numbers(cfg):
     assert any("line 3" in w and "UA100" in w and "line 2" in w for w in res.warnings)
 
 
+def test_upload_gate_clash_names_the_flight_already_there(cfg):
+    csv = (
+        "airline,aircraft_type,sta,std,arr_flight,dep_flight,gate\n"
+        "UA,B738,08:00,08:50,UA100,UA101,C5\n"
+        "UA,B738,08:30,09:20,UA200,UA201,C5\n"
+    )
+    res = load_schedule_csv(csv, cfg)
+    assert len(res.turns) == 2  # both kept where the file puts them
+    assert ("line 3: gate C5 overlaps line 2 (UA100/UA101), on the gate 08:00-08:50; kept as given"
+            in res.warnings)
+
+
+def test_upload_gate_clash_inside_the_buffer_says_how_close(cfg):
+    buffer = int(cfg.services["turnaround"]["gate_buffer_min"])
+    assert buffer > 5
+    csv = (
+        "airline,aircraft_type,sta,std,arr_flight,gate\n"
+        "UA,B738,08:00,08:50,UA100,C5\n"
+        "UA,B738,08:55,09:45,,C5\n"      # 5 min after the first leaves: no overlap, but inside the buffer
+        "UA,B738,10:30,11:20,UA300,C5\n"  # well clear of both: no warning
+    )
+    res = load_schedule_csv(csv, cfg)
+    assert len(res.turns) == 3
+    clashes = [w for w in res.warnings if "gate C5" in w]
+    assert clashes == [
+        "line 3: gate C5 leaves only 5 min between this flight and line 2 (UA100), on the gate "
+        f"08:00-08:50 (services.yaml turnaround.gate_buffer_min is {buffer}); kept as given"
+    ]
+
+
+def test_upload_gate_clash_before_the_flight_already_there(cfg):
+    # The later line arrives first and leaves 3 minutes before the earlier line's flight arrives.
+    csv = (
+        "airline,aircraft_type,sta,std,arr_flight,gate\n"
+        "UA,B738,10:00,10:50,UA100,C5\n"
+        "UA,B738,09:00,09:57,UA200,C5\n"
+    )
+    res = load_schedule_csv(csv, cfg)
+    assert any(w.startswith("line 3: gate C5 leaves only 3 min between this flight and line 2 (UA100), "
+                            "on the gate 10:00-10:50") for w in res.warnings)
+
+
+def test_upload_gate_clash_after_midnight_shows_the_next_day(cfg):
+    csv = (
+        "airline,aircraft_type,sta,std,arr_flight,gate\n"
+        "UA,B738,23:30,00:20,UA100,C5\n"
+        "UA,B738,23:50,00:40,UA200,C5\n"
+    )
+    res = load_schedule_csv(csv, cfg)
+    assert any("overlaps line 2 (UA100), on the gate 23:30-00:20+1" in w for w in res.warnings)
+
+
 def test_upload_reads_12_hour_times(cfg):
     # Times as Excel often saves them.
     csv = (
